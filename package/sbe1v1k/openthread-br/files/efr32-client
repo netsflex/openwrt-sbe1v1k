@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# procd starts the instances concurrently. Wait for CPCd to negotiate with the RCP.
+for attempt in $(seq 1 30); do
+	if [ -S /var/run/cpcd/cpcd_0/ctrl.cpcd.sock ]; then
+		case "$1" in
+			bluetooth) exec /usr/bin/cpc-hci-bridge ;;
+			thread)
+				if [ -d "/sys/class/net/$2" ]; then
+					exec /usr/sbin/otbr-agent -I wpan0 -B "$2" --data-path /etc/otbr \
+						"--auto-attach=$4" "spinel+cpc://cpcd_0?iid=$3&iid-list=0&cpc-bus-speed=921600"
+				fi ;;
+			*) exit 2 ;;
+		esac
+	fi
+	sleep 1
+done
+echo "EFR32 $1 waiting for CPCd or backbone $2 timed out" >&2
+exit 1

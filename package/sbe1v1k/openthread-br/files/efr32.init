@@ -1,0 +1,45 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+START=95
+STOP=10
+USE_PROCD=1
+
+radio_process() {
+	procd_open_instance "$1"
+	shift
+	procd_set_param command "$@"
+	procd_set_param stderr 1
+	procd_set_param stdout 1
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+}
+
+start_service() {
+	local bluetooth thread backbone iid auto_attach
+	[ "$(cat /tmp/sysinfo/board_name)" = askey,sbe1v1k ] || return 0
+	[ -c /dev/ttyMSM2 ] || { logger -t efr32 'Missing /dev/ttyMSM2'; return 1; }
+	config_load efr32
+	config_get_bool bluetooth main bluetooth 1
+	config_get_bool thread main thread 1
+	config_get backbone main backbone br-lan
+	config_get iid main iid 2
+	config_get_bool auto_attach main auto_attach 0
+	[ "$bluetooth$thread" != 00 ] || return 0
+
+	mkdir -p /var/run/cpcd
+	chmod 700 /var/run/cpcd
+	radio_process cpc /usr/bin/cpcd -c /etc/cpcd.conf
+	if [ "$bluetooth" = 1 ]; then
+		radio_process bluetooth /usr/libexec/efr32-client bluetooth
+	fi
+	if [ "$thread" = 1 ]; then
+		case "$iid" in 1|2|3) ;; *) logger -t efr32 'Invalid Thread IID'; return 1 ;; esac
+		mkdir -p /etc/otbr
+		chmod 700 /etc/otbr
+		radio_process thread /usr/libexec/efr32-client thread "$backbone" "$iid" "$auto_attach"
+	fi
+}
+
+service_triggers() {
+	procd_add_reload_trigger efr32
+}

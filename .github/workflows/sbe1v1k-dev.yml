@@ -86,9 +86,9 @@ jobs:
           grep -qx CONFIG_PACKAGE_luci=y .config
           grep -Fxq CONFIG_PACKAGE_luci-theme-aurora=y .config
           grep -Fxq CONFIG_PACKAGE_luci-theme-bootstrap=y .config
-          for pkg in block-mount e2fsprogs kmod-fs-ext4; do
+          for pkg in block-mount e2fsprogs kmod-fs-ext4 cpc-daemon bluez-daemon kmod-hci-uart kmod-tun openthread-br; do
             grep -Fxq "CONFIG_PACKAGE_${pkg}=y" .config || {
-              echo "::error::Missing Extroot dependency $pkg"
+              echo "::error::Missing firmware dependency $pkg"
               exit 1
             }
           done
@@ -216,6 +216,9 @@ jobs:
           images=(*-askey_sbe1v1k-squashfs-sysupgrade.bin)
           test "${#images[@]}" = 1
           test -s "${images[0]}"
+          for pkg in cpc-daemon bluez-daemon kmod-hci-uart kmod-tun openthread-br; do
+            grep -hE "^${pkg}[[:space:]]" ./*.manifest
+          done
           for theme in aurora bootstrap; do
             grep -hE "^luci-theme-$theme[[:space:]]" ./*.manifest
           done
