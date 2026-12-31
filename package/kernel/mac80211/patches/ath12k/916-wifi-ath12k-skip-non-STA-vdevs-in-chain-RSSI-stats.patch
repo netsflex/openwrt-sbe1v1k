@@ -1,0 +1,71 @@
+Subject: [PATCH] wifi: ath12k: skip non-STA vdevs in per-chain RSSI stats
+
+On a QCN9274 running AP and STA concurrently the firmware includes
+an AP vdev in the chain RSSI response. Looking up its own BSSID as
+a peer fails with -EPROTO and leaves the requester waiting for 1s.
+
+Classify the response before skipping non-STA entries so even an
+AP-only reply signals completion. Clear the requested link's cached
+samples first (zero is filtered by ath12k_mac_put_chain_rssi).
+Keep errors for unknown vdevs and missing STA peers. For ordinary
+vdev stats keep all counters but only look up peers for STA vdevs.
+
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -14094,10 +14094,18 @@
+ 
+ 	params.stats_id = WMI_REQUEST_RSSI_PER_CHAIN_STAT;
+ 	if (!(sinfo->filled & BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL)) &&
+-	    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA &&
+-	    !(ath12k_mac_get_fw_stats(ar, &params))) {
+-		ath12k_mac_put_chain_rssi(sinfo, arsta);
+-		ath12k_fw_stats_reset(ar);
++	    ahsta->ahvif->vdev_type == WMI_VDEV_TYPE_STA) {
++		/* A reply may contain only non-STA vdevs. */
++		spin_lock_bh(&ar->ab->base_lock);
++		memset(arsta->chain_signal, 0, sizeof(arsta->chain_signal));
++		spin_unlock_bh(&ar->ab->base_lock);
++
++		if (!ath12k_mac_get_fw_stats(ar, &params)) {
++			spin_lock_bh(&ar->ab->base_lock);
++			ath12k_mac_put_chain_rssi(sinfo, arsta);
++			spin_unlock_bh(&ar->ab->base_lock);
++			ath12k_fw_stats_reset(ar);
++		}
+ 	}
+ 
+ 	spin_lock_bh(&ar->data_lock);
+--- a/drivers/net/wireless/ath/ath12k/wmi.c
++++ b/drivers/net/wireless/ath/ath12k/wmi.c
+@@ -8690,7 +8690,7 @@
+ 		}
+ 
+ 		arvif = ath12k_mac_get_arvif(ar, le32_to_cpu(src->vdev_id));
+-		if (arvif) {
++		if (arvif && arvif->ahvif->vdev_type == WMI_VDEV_TYPE_STA) {
+ 			spin_lock_bh(&ab->base_lock);
+ 			arsta = ath12k_link_sta_find_by_addr(ab, arvif->bssid);
+ 			if (arsta) {
+@@ -8805,6 +8805,13 @@
+ 		return -EPROTO;
+ 	}
+ 
++	/* FW may include AP vdevs. Their own BSSID is not a peer.
++	 * Mark even an AP-only response for normal stats completion.
++	 */
++	stats->stats_id = WMI_REQUEST_RSSI_PER_CHAIN_STAT;
++	if (arvif->ahvif->vdev_type != WMI_VDEV_TYPE_STA)
++		return 0;
++
+ 	ath12k_dbg(ab, ATH12K_DBG_WMI,
+ 		   "stats bssid %pM vif %p\n",
+ 		   arvif->bssid, arvif->ahvif->vif);
+@@ -8823,8 +8830,6 @@
+ 
+ 	for (j = 0; j < ARRAY_SIZE(arsta->chain_signal); j++)
+ 		arsta->chain_signal[j] = le32_to_cpu(stats_rssi->rssi_avg_beacon[j]);
+-
+-	stats->stats_id = WMI_REQUEST_RSSI_PER_CHAIN_STAT;
+ 
+ 	return 0;
+ }
