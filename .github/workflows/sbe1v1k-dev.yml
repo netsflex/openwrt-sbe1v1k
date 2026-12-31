@@ -84,6 +84,8 @@ jobs:
           fi
           grep -qx CONFIG_TARGET_qualcommbe_ipq95xx_DEVICE_askey_sbe1v1k=y .config
           grep -qx CONFIG_PACKAGE_luci=y .config
+          grep -Fxq CONFIG_PACKAGE_luci-theme-aurora=y .config
+          grep -Fxq CONFIG_PACKAGE_luci-theme-bootstrap=y .config
           for pkg in block-mount e2fsprogs kmod-fs-ext4; do
             grep -Fxq "CONFIG_PACKAGE_${pkg}=y" .config || {
               echo "::error::Missing Extroot dependency $pkg"
@@ -214,6 +216,9 @@ jobs:
           images=(*-askey_sbe1v1k-squashfs-sysupgrade.bin)
           test "${#images[@]}" = 1
           test -s "${images[0]}"
+          for theme in aurora bootstrap; do
+            grep -hE "^luci-theme-$theme[[:space:]]" ./*.manifest
+          done
           sha256sum --ignore-missing -c sha256sums
           tar -tf "${images[0]}" > "$GITHUB_WORKSPACE/diagnostics/sysupgrade.txt"
           for member in CONTROL kernel root; do

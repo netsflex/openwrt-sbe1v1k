@@ -1,0 +1,4 @@
+#!/bin/sh
+# Register the theme without replacing a saved LuCI preference.
+uci -q get luci.themes.Aurora >/dev/null || \
+	uci set luci.themes.Aurora=/luci-static/aurora
