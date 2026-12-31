@@ -1,6 +1,16 @@
 name: SBE1V1K dev
 on:
+  workflow_call:
+    inputs:
+      full_build:
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      full_build:
+        description: 'Clean build without restoring or saving any caches'
+        type: boolean
+        default: true
   push:
     branches: [dev]
 
@@ -18,6 +28,10 @@ jobs:
     timeout-minutes: 350
     env:
       SOURCE_REV: ${{ github.sha }}
+      FULL_BUILD: ${{ inputs.full_build || false }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPILERCHECK: content
       OUT: bin/targets/qualcommbe/ipq95xx
     defaults:
       run:
@@ -53,18 +67,129 @@ jobs:
           done < feeds.conf
           ./scripts/feeds install -a 2>&1 | tee -a diagnostics/feeds.log
           cp baseline/config .config
+          sed -i '/^CONFIG_CCACHE=/d; /^# CONFIG_CCACHE is not set$/d' .config
+          if [[ "$FULL_BUILD" == true ]]; then
+            echo '# CONFIG_CCACHE is not set' >> .config
+          else
+            echo 'CONFIG_CCACHE=y' >> .config
+          fi
           make defconfig
+          if [[ "$FULL_BUILD" == true ]]; then
+            grep -qx '# CONFIG_CCACHE is not set' .config
+          else
+            grep -qx CONFIG_CCACHE=y .config
+          fi
           grep -qx CONFIG_TARGET_qualcommbe_ipq95xx_DEVICE_askey_sbe1v1k=y .config
           grep -qx CONFIG_PACKAGE_luci=y .config
           cp .config diagnostics/config.full
           cp baseline/{config,feeds.conf} diagnostics/
 
+      - name: Fingerprint compiler, target, configuration and source manifests
+        id: keys
+        if: env.FULL_BUILD != 'true'
+        run: |
+          # Keep package-only patches out of the toolchain key. Never reuse
+          # installed tools across different targets, compiler inputs or paths.
+          {
+            echo "ubuntu-24.04 $RUNNER_ARCH $GITHUB_WORKSPACE"
+            gcc -dumpfullversion
+            ldd --version | sed -n '1p'
+            sha256sum .config feeds.conf
+            git ls-tree HEAD -- Makefile rules.mk Config.in config include scripts tools toolchain
+            git ls-tree HEAD:target/linux -- generic qualcommbe Makefile
+          } > diagnostics/toolchain-inputs
+          echo "tc=$(sha256sum diagnostics/toolchain-inputs | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          {
+            sha256sum .config feeds.conf
+            git ls-files -s -- '*/Makefile' '*.mk' '*/download.pl'
+          } | sha256sum | awk '{print "dl=" $1}' >> "$GITHUB_OUTPUT"
+
+      - name: Cache downloaded source archives
+        if: env.FULL_BUILD != 'true'
+        id: dl
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: dl
+          key: sbe-dev-dl-v1-${{ steps.keys.outputs.dl }}
+          restore-keys: sbe-dev-dl-v1-
+
+      - name: Cache installed host tools and cross toolchain (exact match only)
+        if: env.FULL_BUILD != 'true'
+        id: tc
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            staging_dir/host
+            staging_dir/toolchain-*
+          key: sbe-dev-tc-v1-${{ steps.keys.outputs.tc }}
+
+      - name: Validate restored tools before reusing OpenWrt stamps
+        if: steps.tc.outputs.cache-hit == 'true'
+        run: |
+          # A fresh checkout is newer than cached stamps. Only renew the two
+          # aggregate stamps after an exact key match and a cross-link test.
+          tc=(staging_dir/toolchain-*)
+          tools=(staging_dir/host/stamp/.tools_compile_*)
+          gcc=("${tc[0]}"/bin/aarch64*-openwrt*-gcc)
+          if [[ ${#tc[@]} == 1 && ${#tools[@]} == 1 && -f ${tools[0]} &&
+                -f ${tc[0]}/stamp/.gcc_final_installed &&
+                -f ${tc[0]}/stamp/.toolchain_compile ]] &&
+             staging_dir/host/bin/ccache --version &&
+             printf 'int main(void) { return 0; }\n' | STAGING_DIR="$PWD/staging_dir" "${gcc[0]}" -x c - -o "$RUNNER_TEMP/test-cc"; then
+            touch "${tools[0]}" "${tc[0]}/stamp/.toolchain_compile"
+            echo 'Toolchain smoke test passed' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::warning::Toolchain cache invalid, rebuilding from source'
+            rm -rf staging_dir/host staging_dir/toolchain-*
+            make defconfig
+          fi
+
+      - name: Cache compiler results for compatible builds
+        if: env.FULL_BUILD != 'true'
+        id: cc
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ccache
+          key: sbe-dev-cc-v1-${{ steps.keys.outputs.tc }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: sbe-dev-cc-v1-${{ steps.keys.outputs.tc }}-
+
       - name: Download and compile
         run: |
+          echo "BUILD_START=$(date +%s)" >> "$GITHUB_ENV"
+          if [[ "$FULL_BUILD" != true ]]; then
+            mkdir -p "$CCACHE_DIR"
+            cc=staging_dir/host/bin/ccache
+            if [[ ! -x "$cc" ]]; then cc=ccache; fi
+            "$cc" --zero-stats
+          fi
           make -j8 download 2>&1 | tee diagnostics/download.log
           if ! make -j"$(nproc)" 2>&1 | tee diagnostics/build.log; then
             make -j1 V=s 2>&1 | tee diagnostics/retry.log
           fi
+
+      - name: Report build time and cache statistics
+        if: always() && env.BUILD_START != ''
+        env:
+          DL_HIT: ${{ steps.dl.outputs.cache-hit }}
+          TC_HIT: ${{ steps.tc.outputs.cache-hit }}
+          CC_HIT: ${{ steps.cc.outputs.cache-hit }}
+        run: |
+          {
+            echo '### SBE1V1K dev'
+            echo "Download and compile took $(( $(date +%s) - BUILD_START )) seconds."
+            if [[ "$FULL_BUILD" == true ]]; then
+              echo 'Clean build. All caches disabled.'
+            else
+              echo 'Cache restore (true = exact, false = prefix, miss = cold)'
+              echo
+              echo '~~~'
+              echo "dl=${DL_HIT:-miss} toolchain=${TC_HIT:-miss} ccache=${CC_HIT:-miss}"
+              if [[ -x staging_dir/host/bin/ccache ]]; then
+                staging_dir/host/bin/ccache --show-stats || echo 'ccache statistics unavailable'
+              fi
+              echo '~~~'
+            fi
+          } | tee diagnostics/cache-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check sysupgrade image and collect artifacts
         run: |
