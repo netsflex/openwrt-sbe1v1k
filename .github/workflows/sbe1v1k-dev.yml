@@ -43,6 +43,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Test SBE1V1K Extroot upgrade and fallback
+        run: sh tests/sbe1v1k-extroot.sh
+
       - name: Prepare disposable Linux runner
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_REV"

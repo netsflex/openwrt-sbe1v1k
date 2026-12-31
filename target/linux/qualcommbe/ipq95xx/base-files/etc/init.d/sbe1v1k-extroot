@@ -1,0 +1,77 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Run after S95done marks p29 ready and removes the upgrade archive.
+START=96
+
+sbe1v1k_rotate() (
+	local root="$1" tmp="$2" stage old dir
+	cd "$root" || exit 1
+	for dir in upper work upper/etc upper/etc/config; do
+		[ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
+	done
+	[ -f upper/etc/config/fstab ] && [ ! -L upper/etc/config/fstab ] || exit 1
+	[ ! -e sysupgrade.tgz ] && [ ! -L sysupgrade.tgz ] || exit 1
+	stage=$(mktemp -d .extroot-stage.XXXXXX) || exit 1
+	tar -C "$stage" -xpf "$tmp/fresh.tar" || exit 1
+	cmp "$tmp/disabled" "$stage/upper/etc/config/fstab" || exit 1
+	cp -p "$tmp/enabled" "$stage/upper/etc/config/fstab" || exit 1
+	cmp "$tmp/enabled" "$stage/upper/etc/config/fstab" || exit 1
+	mkdir -m 755 "$stage/work" || exit 1
+	old=$(mktemp -d .extroot-backup.XXXXXX) || exit 1
+	sync
+	# All renames stay on p42. Never delete an old upper, even on failure.
+	mv upper "$old/upper" || exit 1
+	mv work "$old/work" || { mv "$old/upper" upper; exit 1; }
+	if ! mv "$stage/upper" upper || ! mv "$stage/work" work; then
+		[ ! -d upper ] || mv upper "$stage/upper" || exit 1
+		mv "$old/upper" upper
+		mv "$old/work" work
+		exit 1
+	fi
+	rmdir "$stage"
+	sync
+	echo "SBE1V1K: previous overlay saved in /overlay/$old"
+)
+
+sbe1v1k_activate() {
+	local tmp="$1" dev=/dev/mmcblk0p42 info uuid fs rc
+	[ "$(readlink /overlay/.fs_state)" = 2 ] || return 1
+	grep -q '^/dev/mmcblk0p29 /overlay f2fs rw,' /proc/mounts || return 1
+	grep -qx 'PARTNAME=user_data' /sys/class/block/mmcblk0p42/uevent || return 1
+	[ -b "$dev" ] || return 1
+	grep -q "^$dev " /proc/mounts && return 1
+	info=$(block info "$dev") || return 1
+	uuid=$(cat "$tmp/uuid") || return 1
+	case "$uuid" in ''|*[!0-9a-fA-F-]*) return 1 ;; esac
+	case "$info" in *" UUID=\"$uuid\""*) ;; *) return 1 ;; esac
+	case "$info" in
+		*' TYPE="ext3"'*) fs=ext3 ;;
+		*' TYPE="ext4"'*) fs=ext4 ;;
+		*) return 1 ;;
+	esac
+	cmp "$tmp/disabled" /etc/config/fstab || return 1
+	mkdir "$tmp/mnt" || return 1
+	mount -t "$fs" -o noatime "$dev" "$tmp/mnt" || return 1
+	sbe1v1k_rotate "$tmp/mnt" "$tmp"
+	rc=$?
+	umount "$tmp/mnt" || return 1
+	[ "$rc" = 0 ] || return 1
+	cmp "$tmp/disabled" /etc/config/fstab || return 1
+	local new
+	new=$(mktemp /etc/config/.extroot.XXXXXX) || return 1
+	cp -p "$tmp/enabled" "$new" && mv -f "$new" /etc/config/fstab || return 1
+	sync
+}
+
+boot() {
+	local tmp=/tmp/sbe1v1k-extroot
+	[ "$(board_name)" = askey,sbe1v1k ] && [ -f "$tmp/ready" ] || return 0
+	rm "$tmp/ready" || return 1
+	if sbe1v1k_activate "$tmp"; then
+		logger -t extroot 'SBE1V1K: clean overlay ready, rebooting once'
+		reboot
+	else
+		logger -t extroot 'SBE1V1K: migration failed, staying on internal overlay'
+		return 1
+	fi
+}

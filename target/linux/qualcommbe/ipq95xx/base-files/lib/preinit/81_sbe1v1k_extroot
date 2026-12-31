@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# 80_mount_root has restored the eMMC sysupgrade archive onto fresh p29.
+# Disarm extroot before p29 becomes persistent. Save only this fresh upper,
+# before first-boot services and package defaults modify it.
+sbe1v1k_capture_extroot() (
+	[ "$(board_name)" = askey,sbe1v1k ] || exit 0
+	[ -s /tmp/sysupgrade.tar ] || exit 0
+	grep -q '^/dev/mmcblk0p29 /overlay f2fs rw,' /proc/mounts || exit 0
+	[ "$(readlink /overlay/.fs_state)" = 1 ] || exit 0
+	[ -f /etc/config/fstab ] && [ ! -L /etc/config/fstab ] || exit 0
+
+	local section uuid info tmp=/tmp/sbe1v1k-extroot
+	grep -qx 'PARTNAME=user_data' /sys/class/block/mmcblk0p42/uevent || exit 0
+	info=$(block info /dev/mmcblk0p42) || exit 0
+	for section in $(uci -q show fstab | sed -n 's/^\(fstab\.[^.]*\)=mount$/\1/p'); do
+		[ "$(uci -q get "$section.target")" = /overlay ] || continue
+		[ "$(uci -q get "$section.enabled")" = 1 ] || continue
+		uuid=$(uci -q get "$section.uuid") || continue
+		case "$uuid" in ''|*[!0-9a-fA-F-]*) continue ;; esac
+		case "$info" in *" UUID=\"$uuid\""*) ;; *) continue ;; esac
+
+		umask 077
+		mkdir -p /tmp/.uci || exit 1
+		mkdir "$tmp" || exit 1
+		cp -p /etc/config/fstab "$tmp/enabled" || exit 1
+		uci set "$section.enabled=0" && uci commit fstab || exit 1
+		[ "$(uci -q get "$section.enabled")" = 0 ] || exit 1
+		cp -p /etc/config/fstab "$tmp/disabled" || exit 1
+		sync
+
+		# Never import installed package trees from an extended backup.
+		for tree in bin sbin lib usr; do
+			if [ -e "/overlay/upper/$tree" ] || [ -L "/overlay/upper/$tree" ]; then
+				echo "SBE1V1K: non-config backup, leaving extroot disabled" >&2
+				exit 1
+			fi
+		done
+		tar -C /overlay -cf "$tmp/fresh.tar" upper || exit 1
+		echo "$uuid" > "$tmp/uuid" || exit 1
+		touch "$tmp/ready"
+		exit $?
+	done
+)
+
+boot_hook_add preinit_main sbe1v1k_capture_extroot
