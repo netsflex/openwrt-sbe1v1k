@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SBE1V1K-Lite <sbe1v1k@localhost>
+Subject: [PATCH] Bluetooth: tolerate status-only Read Local Name command complete
+
+Port SBE1V1K-Lite patch 1628 (roooccc/SBE1V1K-Lite at d212c0c1e165)
+to Linux 6.18.66. The EFR32MG21 can reject Read Local Name with a
+one-byte error. Preserve that status and tolerate only Unknown Command
+during initialization. A successful response must still include the name.
+---
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -4254,6 +4254,15 @@
+ 	void *data;
+ 
+ 	if (skb->len < cc->min_len) {
++		/* Some LE-only controllers (e.g. EFR32MG21 RCP) answer
++		 * unsupported commands such as Read Local Name with a
++		 * status-only Command Complete instead of the full response
++		 * structure. Preserve the reported status so callers can
++		 * ignore HCI_ERROR_UNKNOWN_COMMAND where appropriate.
++		 */
++		if (cc->op == HCI_OP_READ_LOCAL_NAME && skb->len == 1 && skb->data[0])
++			return skb->data[0];
++
+ 		bt_dev_err(hdev, "unexpected cc 0x%4.4x length: %u < %u",
+ 			   cc->op, skb->len, cc->min_len);
+ 		return HCI_ERROR_UNSPECIFIED;
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -4050,8 +4050,24 @@
+ /* Read Local Name */
+ static int hci_read_local_name_sync(struct hci_dev *hdev)
+ {
+-	return __hci_cmd_sync_status(hdev, HCI_OP_READ_LOCAL_NAME,
+-				     0, NULL, HCI_CMD_TIMEOUT);
++	struct sk_buff *skb;
++	int err;
++
++	skb = __hci_cmd_sync(hdev, HCI_OP_READ_LOCAL_NAME, 0, NULL,
++			     HCI_CMD_TIMEOUT);
++	if (IS_ERR(skb)) {
++		err = PTR_ERR(skb);
++		/* This is a BR/EDR command; BLE-only controllers such as
++		 * EFR32MG21 RCP may return Unknown Command. It is safe to
++		 * continue without a BR/EDR local name.
++		 */
++		if (err == -EBADRQC)
++			return 0;
++		return err;
++	}
++
++	kfree_skb(skb);
++	return 0;
+ }
+ 
+ /* Read Voice Setting */
