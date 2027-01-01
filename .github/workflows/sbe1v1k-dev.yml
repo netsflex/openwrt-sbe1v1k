@@ -86,6 +86,8 @@ jobs:
           fi
           grep -qx CONFIG_TARGET_qualcommbe_ipq95xx_DEVICE_askey_sbe1v1k=y .config
           grep -qx CONFIG_PACKAGE_luci=y .config
+          grep -Fxq CONFIG_PACKAGE_luci-app-aurora-config=y .config
+          grep -Fxq CONFIG_PACKAGE_luci-mod-dashboard=y .config
           grep -Fxq CONFIG_PACKAGE_luci-theme-aurora=y .config
           grep -Fxq CONFIG_PACKAGE_luci-theme-bootstrap=y .config
           for pkg in block-mount e2fsprogs kmod-fs-ext4 cpc-daemon bluez-daemon kmod-hci-uart kmod-tun openthread-br; do
@@ -97,7 +99,7 @@ jobs:
           for opt in PACKAGE_libmbedtls MBEDTLS_SELF_TEST MBEDTLS_GCM_C MBEDTLS_ECP_DP_CURVE25519_ENABLED; do
             grep -Fxq "CONFIG_${opt}=y" .config
           done
-          for component in base firewall package-manager; do
+          for component in base firewall package-manager aurora-config dashboard; do
             grep -Fxq "CONFIG_PACKAGE_luci-i18n-${component}-zh-cn=y" .config || {
               echo "::error::Missing Simplified Chinese translation for $component"
               exit 1
@@ -224,8 +226,9 @@ jobs:
           for pkg in cpc-daemon bluez-daemon kmod-hci-uart kmod-tun openthread-br; do
             grep -hE "^${pkg}[[:space:]]" ./*.manifest
           done
-          for theme in aurora bootstrap; do
-            grep -hE "^luci-theme-$theme[[:space:]]" ./*.manifest
+          for pkg in luci-theme-aurora luci-theme-bootstrap luci-app-aurora-config luci-mod-dashboard \
+                     luci-i18n-aurora-config-zh-cn luci-i18n-dashboard-zh-cn; do
+            grep -hE "^${pkg}[[:space:]]" ./*.manifest
           done
           sha256sum --ignore-missing -c sha256sums
           tar -tf "${images[0]}" > "$GITHUB_WORKSPACE/diagnostics/sysupgrade.txt"
