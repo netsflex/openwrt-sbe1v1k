@@ -73,7 +73,7 @@ CONFIG_RUST_TOOLCHAIN_NONE=y
 # SBE1V1K factory EFR32MG21 multiprotocol RCP
 CONFIG_PACKAGE_cpc-daemon=y
 CONFIG_PACKAGE_bluez-daemon=y
-CONFIG_PACKAGE_kmod-hci-uart=y
+CONFIG_PACKAGE_kmod-hci-vhci=y
 CONFIG_PACKAGE_kmod-tun=y
 CONFIG_PACKAGE_openthread-br=y
 CONFIG_PACKAGE_libmbedtls=y

@@ -1,0 +1,33 @@
+--- a/cpc_interface.cpp
++++ b/cpc_interface.cpp
+@@ -185,15 +185,21 @@
+     if (bytesRead > 0)
+     {
+-        // Unpack concatenated spinel frames (see ncp_cpc.cpp)
+-        while (bytesRead > 0)
++        // The factory RCP sends one raw Spinel frame per CPC message.
++        // SDK length prefixes are big-endian and cannot have the Spinel flag.
++        static_assert(kMaxFrameSize < 0x8000, "CPC length overlaps Spinel header");
++        const bool raw = (*ptr & SPINEL_HEADER_FLAGS_MASK) == SPINEL_HEADER_FLAG;
++
++        while (bytesRead >= 2)
+         {
+-            if (bytesRead < 2)
+-            {
+-                break;
++            uint16_t bufferLen = static_cast<uint16_t>(bytesRead);
++
++            if (!raw)
++            {
++                bufferLen = BigEndian::ReadUint16(ptr);
++                ptr += 2;
++                bytesRead -= 2;
+             }
+-            uint16_t bufferLen = BigEndian::ReadUint16(ptr);
+-            ptr += 2;
+-            bytesRead -= 2;
+-            if (bytesRead < bufferLen)
++            if (bufferLen < 2 || bytesRead < bufferLen ||
++                (*ptr & SPINEL_HEADER_FLAGS_MASK) != SPINEL_HEADER_FLAG)
+             {
+                 break;

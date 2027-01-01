@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=openthread-br
 PKG_VERSION:=2026.12.0
 PKG_SOURCE_VERSION:=v$(PKG_VERSION)
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL=https://github.com/openthread/ot-br-posix.git
@@ -68,11 +68,12 @@ define Download/cpc_hpp
 endef
 $(eval $(call Download,cpc_hpp))
 
-define Build/Prepare
-	$(call Build/Prepare/Default)
+# Stage the separately downloaded SDK sources before applying package patches.
+define Build/Patch
 	$(CP) $(DL_DIR)/cpc-$(SDK_REV).cpp $(PKG_BUILD_DIR)/cpc_interface.cpp
 	$(CP) $(DL_DIR)/cpc-$(SDK_REV).hpp $(PKG_BUILD_DIR)/cpc_interface.hpp
 	$(CP) ./files/cpc.cmake $(PKG_BUILD_DIR)/
+	$(call Build/Patch/Default)
 endef
 
 CMAKE_OPTIONS += \

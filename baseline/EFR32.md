@@ -3,8 +3,8 @@
 沿用[上游板级方案](https://github.com/openwrt/openwrt/pull/26362)。原厂多协议 RCP 在启动时由现有设备树释放复位。此集成不含无线芯片镜像，不执行刷写、配对绑定或 GPIO 操作。CPCd 启动握手可能复位协处理器，重启 efr32 服务会同时中断两个协议。
 
 - CPCd 4.2.2 独占 /dev/ttyMSM2，921600 波特，RTS/CTS。CPCd 使用 Mbed TLS 加密，套接字目录只允许 root 访问。
-- 蓝牙桥将 Bluetooth RCP 端点接到内核 H4 和 BlueZ。不要对物理 UART 运行 btattach。
-- OTBR 使用 [Silicon Labs CPC 适配层](https://github.com/SiliconLabs/simplicity_sdk/tree/b41bec3ff2485199c1a5a9995b3e649e118c1b8d/protocol/openthread/platform-abstraction/posix) 和 spinel+cpc。网络接口为 wpan0，骨干接口默认 br-lan。IID 暂选 2，额外接收适配层的 IID 0 复位通知。需在实机核实 IID。
+- 蓝牙桥通过 /dev/vhci 将 CPC 端点 14 注册为 BlueZ 可用的虚拟控制器。不要对物理 UART 运行 btattach。
+- OTBR 使用 [Silicon Labs CPC 适配层](https://github.com/SiliconLabs/simplicity_sdk/tree/b41bec3ff2485199c1a5a9995b3e649e118c1b8d/protocol/openthread/platform-abstraction/posix) 和 spinel+cpc。端点 12 同时支持原厂单帧和带两字节大端长度前缀的单帧或多帧。网络接口为 wpan0，骨干接口默认 br-lan。IID 暂选 2，额外接收适配层的 IID 0 复位通知。需在实机核实 IID。
 - 本地 openthread-br 配方覆盖固定 feed 的同名包。使用常规 feeds install -a，不加 -f。由 procd 统一管理三个进程。未开启 REST，不修改防火墙和 LAN 设置。
 
 ## 刷入后验收

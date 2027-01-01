@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=cpc-daemon
 PKG_VERSION:=4.2.2
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/SiliconLabs/cpc-daemon/tar.gz/refs/tags
 PKG_SOURCE_URL_FILE:=v$(PKG_VERSION)
@@ -17,8 +17,8 @@ include $(INCLUDE_DIR)/cmake.mk
 define Package/cpc-daemon
   SECTION:=utils
   CATEGORY:=Utilities
-  TITLE:=Silicon Labs CPC daemon and Linux H4 bridge
-  DEPENDS:=+kmod-hci-uart +bluez-daemon +libmbedtls +@MBEDTLS_SELF_TEST +@MBEDTLS_GCM_C +@MBEDTLS_ECP_DP_CURVE25519_ENABLED
+  TITLE:=Silicon Labs CPC daemon and Linux VHCI bridge
+  DEPENDS:=+kmod-hci-vhci +bluez-daemon +libmbedtls +@MBEDTLS_SELF_TEST +@MBEDTLS_GCM_C +@MBEDTLS_ECP_DP_CURVE25519_ENABLED
 endef
 
 CMAKE_BINARY_SUBDIR:=build

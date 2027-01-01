@@ -35,6 +35,18 @@ endef
 $(eval $(call KernelPackage,bluetooth))
 
 
+define KernelPackage/hci-vhci
+  SUBMENU:=$(BLUETOOTH_MENU)
+  TITLE:=Bluetooth Virtual HCI support
+  DEPENDS:=+kmod-bluetooth
+  KCONFIG:=CONFIG_BT_HCIVHCI
+  FILES:=$(LINUX_DIR)/drivers/bluetooth/hci_vhci.ko
+  AUTOLOAD:=$(call AutoProbe,hci_vhci)
+endef
+
+$(eval $(call KernelPackage,hci-vhci))
+
+
 define KernelPackage/hci-uart
   SUBMENU:=$(BLUETOOTH_MENU)
   TITLE:=Bluetooth HCI UART support
