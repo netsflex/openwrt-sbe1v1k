@@ -26,8 +26,14 @@ start_service() {
 	config_get_bool auto_attach main auto_attach 0
 	[ "$bluetooth$thread" != 00 ] || return 0
 
-	mkdir -p /var/run/cpcd
-	chmod 700 /var/run/cpcd
+	# Normal CPCd startup must never provision a new binding on this board.
+	local key=/etc/cpcd/binding.key
+	if [ ! -f "$key" ] || [ ! -s "$key" ] || [ -L "$key" ] || [ ! -r "$key" ]; then
+		logger -t efr32 "Missing or unusable $key; encrypted CPC, Bluetooth and Thread paused. No binding attempted."
+		return 0
+	fi
+	mkdir -p /var/run/cpcd || return 1
+	chmod 700 /var/run/cpcd || return 1
 	radio_process cpc /usr/bin/cpcd -c /etc/cpcd.conf
 	if [ "$bluetooth" = 1 ]; then
 		radio_process bluetooth /usr/libexec/efr32-client bluetooth

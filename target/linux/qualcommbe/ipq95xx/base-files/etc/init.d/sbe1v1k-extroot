@@ -28,6 +28,12 @@ sbe1v1k_rotate() (
 		mv "$old/work" work
 		exit 1
 	fi
+	# block verifies this optional tag against the squashfs UUID, which
+	# changes on upgrade. Archive the old value only after both renames.
+	if [ -e etc/.extroot-default ] && [ -e etc/.extroot-uuid ]; then
+		[ -d etc ] && [ ! -L etc ] && [ -f etc/.extroot-uuid ] && [ ! -L etc/.extroot-uuid ] || exit 1
+		mv etc/.extroot-uuid "$old/.extroot-uuid" || exit 1
+	fi
 	rmdir "$stage"
 	sync
 	echo "SBE1V1K: previous overlay saved in /overlay/$old"

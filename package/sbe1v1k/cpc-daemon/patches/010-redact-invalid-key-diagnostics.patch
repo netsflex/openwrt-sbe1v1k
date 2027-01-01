@@ -1,0 +1,17 @@
+--- a/security/private/keys/keys.c
++++ b/security/private/keys/keys.c
+@@ -553,3 +553,3 @@
+   if (string_len != BINDING_KEY_LENGTH_BYTES * 2) {
+-    FATAL("The binding key \'%s\' : [%s] is %u bits long, should be %u bits long", config.binding_key_file, line, (unsigned int)(string_len * 4), BINDING_KEY_LENGTH_BYTES * 8);
++    FATAL("Invalid binding key length in %s", config.binding_key_file);
+   }
+@@ -559,3 +559,3 @@
+     if (isxdigit(line[i]) == 0) {
+-      FATAL("Character number %u of the binding key is not a hexadecimal digit : %c", (unsigned int)i, line[i]);
++      FATAL("Invalid binding key format in %s", config.binding_key_file);
+     }
+@@ -570,3 +570,3 @@
+       if (sscanf(&line[i], "%2x", &chr) != 1) {
+-        FATAL("The binding key \'%s\' : [%s] doesn't respect hexadecimal syntax", config.binding_key_file, line);
++        FATAL("Invalid binding key format in %s", config.binding_key_file);
+       }

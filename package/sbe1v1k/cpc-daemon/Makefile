@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=cpc-daemon
 PKG_VERSION:=4.2.2
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/SiliconLabs/cpc-daemon/tar.gz/refs/tags
 PKG_SOURCE_URL_FILE:=v$(PKG_VERSION)
@@ -18,12 +18,12 @@ define Package/cpc-daemon
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=Silicon Labs CPC daemon and Linux H4 bridge
-  DEPENDS:=+kmod-hci-uart +bluez-daemon
+  DEPENDS:=+kmod-hci-uart +bluez-daemon +libmbedtls +@MBEDTLS_SELF_TEST +@MBEDTLS_GCM_C +@MBEDTLS_ECP_DP_CURVE25519_ENABLED
 endef
 
 CMAKE_BINARY_SUBDIR:=build
 CMAKE_OPTIONS += \
-	-DENABLE_ENCRYPTION=OFF \
+	-DENABLE_ENCRYPTION=ON \
 	-DCPC_SOCKET_DIR=/var/run \
 	-DLinux_INCLUDE_DIR=$(TOOLCHAIN_DIR)/include \
 	-DCMAKE_DISABLE_FIND_PACKAGE_Backtrace=TRUE
@@ -42,13 +42,15 @@ define Build/InstallDev
 endef
 
 define Package/cpc-daemon/install
-	$(INSTALL_DIR) $(1)/usr/bin $(1)/usr/lib $(1)/etc
+	$(INSTALL_DIR) $(1)/usr/bin $(1)/usr/lib $(1)/etc $(1)/lib/upgrade/keep.d
+	echo /etc/cpcd/binding.key > $(1)/lib/upgrade/keep.d/cpc-daemon
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/cpcd $(CMAKE_BINARY_DIR)/cpc-hci-bridge $(1)/usr/bin/
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libcpc.so.* $(1)/usr/lib/
 	sed -e 's|^uart_device_file:.*|uart_device_file: /dev/ttyMSM2|' \
 		-e 's/^uart_device_baud:.*/uart_device_baud: 921600/' \
 		-e 's/^rlimit_nofile:.*/rlimit_nofile: 1024/' \
-		-e 's/^disable_encryption:.*/disable_encryption: true/' \
+		-e 's/^disable_encryption:.*/disable_encryption: false/' \
+		-e 's|^binding_key_file:.*|binding_key_file: /etc/cpcd/binding.key|' \
 		$(PKG_BUILD_DIR)/cpcd.conf > $(1)/etc/cpcd.conf
 endef
 

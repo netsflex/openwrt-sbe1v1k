@@ -43,8 +43,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Test SBE1V1K Extroot upgrade and fallback
-        run: sh tests/sbe1v1k-extroot.sh
+      - name: Test SBE1V1K Extroot migration and encrypted radio startup
+        run: |
+          sh tests/sbe1v1k-extroot.sh
+          sh tests/sbe1v1k-efr32.sh
 
       - name: Prepare disposable Linux runner
         run: |
@@ -91,6 +93,9 @@ jobs:
               echo "::error::Missing firmware dependency $pkg"
               exit 1
             }
+          done
+          for opt in PACKAGE_libmbedtls MBEDTLS_SELF_TEST MBEDTLS_GCM_C MBEDTLS_ECP_DP_CURVE25519_ENABLED; do
+            grep -Fxq "CONFIG_${opt}=y" .config
           done
           for component in base firewall package-manager; do
             grep -Fxq "CONFIG_PACKAGE_luci-i18n-${component}-zh-cn=y" .config || {

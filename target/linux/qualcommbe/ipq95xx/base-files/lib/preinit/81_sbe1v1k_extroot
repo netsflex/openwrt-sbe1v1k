@@ -4,13 +4,22 @@
 # before first-boot services and package defaults modify it.
 sbe1v1k_capture_extroot() (
 	[ "$(board_name)" = askey,sbe1v1k ] || exit 0
-	[ -s /tmp/sysupgrade.tar ] || exit 0
+	[ -s /tmp/sysupgrade.tar ] || [ -s /sysupgrade.tgz ] || exit 0
 	grep -q '^/dev/mmcblk0p29 /overlay f2fs rw,' /proc/mounts || exit 0
-	[ "$(readlink /overlay/.fs_state)" = 1 ] || exit 0
+	# mount_overlay() writes PENDING, then overlay_delete() can unlink
+	# .fs_state itself. S95done recreates it as READY. Never rotate
+	# an initialized overlay or accept a malformed marker.
+	if [ -L /overlay/.fs_state ]; then
+		[ "$(readlink /overlay/.fs_state)" = 1 ] || exit 0
+	elif [ -e /overlay/.fs_state ]; then
+		exit 0
+	fi
 	[ -f /etc/config/fstab ] && [ ! -L /etc/config/fstab ] || exit 0
 
 	local section uuid info tmp=/tmp/sbe1v1k-extroot
 	grep -qx 'PARTNAME=user_data' /sys/class/block/mmcblk0p42/uevent || exit 0
+	umask 077
+	mkdir -p /tmp/.uci || exit 1
 	info=$(block info /dev/mmcblk0p42) || exit 0
 	for section in $(uci -q show fstab | sed -n 's/^\(fstab\.[^.]*\)=mount$/\1/p'); do
 		[ "$(uci -q get "$section.target")" = /overlay ] || continue
@@ -19,8 +28,6 @@ sbe1v1k_capture_extroot() (
 		case "$uuid" in ''|*[!0-9a-fA-F-]*) continue ;; esac
 		case "$info" in *" UUID=\"$uuid\""*) ;; *) continue ;; esac
 
-		umask 077
-		mkdir -p /tmp/.uci || exit 1
 		mkdir "$tmp" || exit 1
 		cp -p /etc/config/fstab "$tmp/enabled" || exit 1
 		uci set "$section.enabled=0" && uci commit fstab || exit 1
@@ -37,8 +44,9 @@ sbe1v1k_capture_extroot() (
 		done
 		tar -C /overlay -cf "$tmp/fresh.tar" upper || exit 1
 		echo "$uuid" > "$tmp/uuid" || exit 1
-		touch "$tmp/ready"
-		exit $?
+		touch "$tmp/ready" || exit 1
+		echo "SBE1V1K: staged fresh configuration for p42" > /dev/kmsg
+		exit 0
 	done
 )
 

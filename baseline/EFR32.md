@@ -2,14 +2,18 @@
 
 沿用[上游板级方案](https://github.com/openwrt/openwrt/pull/26362)。原厂多协议 RCP 在启动时由现有设备树释放复位。此集成不含无线芯片镜像，不执行刷写、配对绑定或 GPIO 操作。CPCd 启动握手可能复位协处理器，重启 efr32 服务会同时中断两个协议。
 
-- CPCd 4.2.2 独占 /dev/ttyMSM2，921600 波特，RTS/CTS。板内 UART 按未加密 CPC 配置，套接字目录只允许 root 访问。如果握手报告加密或协议不兼容，请保留日志，勿重新绑定或更新无线固件。
+- CPCd 4.2.2 独占 /dev/ttyMSM2，921600 波特，RTS/CTS。CPCd 使用 Mbed TLS 加密，套接字目录只允许 root 访问。
 - 蓝牙桥将 Bluetooth RCP 端点接到内核 H4 和 BlueZ。不要对物理 UART 运行 btattach。
 - OTBR 使用 [Silicon Labs CPC 适配层](https://github.com/SiliconLabs/simplicity_sdk/tree/b41bec3ff2485199c1a5a9995b3e649e118c1b8d/protocol/openthread/platform-abstraction/posix) 和 spinel+cpc。网络接口为 wpan0，骨干接口默认 br-lan。IID 暂选 2，额外接收适配层的 IID 0 复位通知。需在实机核实 IID。
 - 本地 openthread-br 配方覆盖固定 feed 的同名包。使用常规 feeds install -a，不加 -f。由 procd 统一管理三个进程。未开启 REST，不修改防火墙和 LAN 设置。
 
 ## 刷入后验收
 
-先检查两个端点是否同时在线。
+本板原厂 RCP 在握手时要求加密。该能力标志无法说明设备是否已绑定。CPCd 4.2.2 的安全状态查询发生在加密会话建立之后。固件不含任何设备的绑定密钥，也不会自动绑定、解绑或降级到明文。
+
+正常启动需要本机匹配的 /etc/cpcd/binding.key。文件缺失或为空时，efr32 记录原因并暂停三个进程。可先用 logread -e efr32 查看。恢复已有合法绑定文件后，目录权限应为 0700，文件应由 root 持有并设为 0600，再执行 /etc/init.d/efr32 restart。保留配置升级会备份该文件，请保护备份。没有匹配文件时需由设备所有者确认原厂绑定及配对流程，不能据此认定芯片未绑定。
+
+具备匹配的绑定文件后，检查两个端点是否同时在线。
 
 ```sh
 ubus call service list '{"name":"efr32"}'
