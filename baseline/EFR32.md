@@ -1,6 +1,6 @@
 # SBE1V1K 的 EFR32MG21
 
-沿用[上游板级方案](https://github.com/openwrt/openwrt/pull/26362)。原厂多协议 RCP 在启动时由现有设备树释放复位。此集成不含无线芯片镜像，不执行刷写、配对绑定或 GPIO 操作。CPCd 启动握手可能复位协处理器，重启 efr32 服务会同时中断两个协议。
+沿用[上游板级方案](https://github.com/openwrt/openwrt/pull/26362)。原厂多协议 RCP 在启动时由现有设备树释放复位。OpenWrt 镜像不包含 RCP 固件，正常启动和系统升级均不刷写 RCP、不自动绑定。独立构建、手动维护与风险见 [EFR32 升级说明](EFR32-UPGRADE.md)。CPCd 启动握手可能复位协处理器，重启 efr32 服务会同时中断两个协议。
 
 - CPCd 4.2.2 独占 /dev/ttyMSM2，921600 波特，RTS/CTS。CPCd 使用 Mbed TLS 加密，套接字目录只允许 root 访问。
 - 蓝牙桥通过 /dev/vhci 将 CPC 端点 14 注册为 BlueZ 可用的虚拟控制器。不要对物理 UART 运行 btattach。

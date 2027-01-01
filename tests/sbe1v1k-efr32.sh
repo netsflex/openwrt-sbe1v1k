@@ -6,7 +6,7 @@ src=$PWD/package/sbe1v1k/openthread-br/files/efr32.init
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 cd "$sandbox"
-sed -e 's|/tmp/sysinfo/board_name|./board|' -e 's|/dev/ttyMSM2|/dev/null|g' \
+sed -e 's|/etc/cpcd/rcp-profile|./profile|' -e 's|/usr/lib/efr32-v6|./lib|' -e 's|/tmp/sysinfo/board_name|./board|' -e 's|/dev/ttyMSM2|/dev/null|g' \
     -e 's|/etc/cpcd/binding.key|./key|' -e 's|/etc/otbr|./otbr|g' -e 's|/var/run/cpcd|./run|g' "$src" > init
 # rc.common registers custom commands while sourcing the init script.
 extra_command() { echo "$1" >> commands; }
@@ -24,6 +24,7 @@ config_get_bool() {
 logger() { echo "$*" >> messages; }
 procd_open_instance() { echo "$1" >> instances; }
 procd_set_param() {
+	echo "$*" >> params
 	case " $* " in *" --bind "*|*" --unbind "*|*" --firmware-update "*) exit 1 ;; esac
 }
 procd_close_instance() { :; }
@@ -44,6 +45,22 @@ expect ''
 rm key
 mv dummy key
 expect 'cpc bluetooth thread'
+grep -Fxq 'command /usr/bin/cpcd -c /etc/cpcd.conf' params
+! grep -q LD_LIBRARY_PATH params || exit 1
+for value in pending invalid v6; do
+	echo "$value" > profile
+	: > instances
+	if start_service; then exit 1; fi
+	test ! -s instances
+done
+mkdir lib
+touch lib/cpcd lib/libcpc.so.3
+chmod +x lib/cpcd
+echo 'disable_encryption: false' > lib/cpcd.conf
+expect 'cpc bluetooth thread'
+grep -Fxq 'command ./lib/cpcd -c ./lib/cpcd.conf' params
+test "$(grep -Fxc 'env LD_LIBRARY_PATH=./lib' params)" = 3
+echo v3 > profile
 bt=0
 expect 'cpc thread'
 ot=0

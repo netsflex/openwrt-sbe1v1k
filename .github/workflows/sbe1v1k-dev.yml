@@ -48,6 +48,7 @@ jobs:
         run: |
           sh tests/sbe1v1k-extroot.sh
           sh tests/sbe1v1k-efr32.sh
+          sh tests/sbe1v1k-rcp.sh
 
       - name: Prepare disposable Linux runner
         run: |
@@ -91,7 +92,7 @@ jobs:
           grep -Fxq CONFIG_PACKAGE_luci-mod-dashboard=y .config
           grep -Fxq CONFIG_PACKAGE_luci-theme-aurora=y .config
           grep -Fxq CONFIG_PACKAGE_luci-theme-bootstrap=y .config
-          for pkg in block-mount e2fsprogs kmod-fs-ext4 cpc-daemon bluez-daemon kmod-hci-vhci kmod-tun openthread-br $MAOFAN_PACKAGES; do
+          for pkg in block-mount e2fsprogs kmod-fs-ext4 cpc-daemon cpc-daemon-v6 bluez-daemon kmod-hci-vhci kmod-tun openthread-br $MAOFAN_PACKAGES; do
             grep -Fxq "CONFIG_PACKAGE_${pkg}=y" .config || {
               echo "::error::Missing firmware dependency $pkg"
               exit 1
@@ -224,7 +225,7 @@ jobs:
           images=(*-askey_sbe1v1k-squashfs-sysupgrade.bin)
           test "${#images[@]}" = 1
           test -s "${images[0]}"
-          for pkg in cpc-daemon bluez-daemon kmod-hci-vhci kmod-tun openthread-br $MAOFAN_PACKAGES; do
+          for pkg in cpc-daemon cpc-daemon-v6 bluez-daemon kmod-hci-vhci kmod-tun openthread-br $MAOFAN_PACKAGES; do
             grep -hE "^${pkg}[[:space:]]" ./*.manifest
           done
           for pkg in luci-theme-aurora luci-theme-bootstrap luci-app-aurora-config luci-mod-dashboard \
