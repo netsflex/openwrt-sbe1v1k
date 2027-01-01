@@ -19,10 +19,17 @@ fetch gcc.tar.xz https://armkeil.blob.core.windows.net/developer/Files/downloads
 for name in slc python sdk; do unzip -qo "$name.zip" -d "$name"; done
 tar -xf gcc.tar.xz
 export SDK_ROOT=$PWD/sdk
-export PY_ADAPTER=$(dirname "$(find "$PWD/python" -name apack.json -print -quit)")
+# The Linux zip also contains bin/apack.json. Its executable path is
+# relative to the pack root, so a recursive first match can select bin/bin.
+export PY_ADAPTER=$PWD/python/python
+test -f "$PY_ADAPTER/apack.json"
+"$PY_ADAPTER/bin/python3" --version
 export PATH="$(dirname "$(find "$PWD/slc" -type f -name slc -print -quit)"):$PWD/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi/bin:$JAVA_HOME_21_X64/bin:$PATH"
 slc signature trust --no-daemon --ignore-slt --sdk "$SDK_ROOT"
-bash "$here/build.sh"
+if ! bash "$here/build.sh"; then
+    tail -n 100 "$HOME/.silabs/logs/slc/uc.core.log" || true
+    exit 1
+fi
 cc -Wall -Wextra -Werror "$GITHUB_WORKSPACE/package/sbe1v1k/cpc-daemon-v6/src/guard.c" -o guard
 ./guard check-v6 artifacts/*.gbl
 cp -R artifacts "$GITHUB_WORKSPACE/rcp-artifacts"
