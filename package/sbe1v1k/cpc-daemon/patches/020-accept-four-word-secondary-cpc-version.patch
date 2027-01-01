@@ -1,0 +1,40 @@
+--- a/server_core/server_core.c
++++ b/server_core/server_core.c
+@@ -31,2 +31,3 @@
+ #include "misc/config.h"
++#include "misc/endianess.h"
+ #include "misc/logging.h"
+@@ -546,12 +547,26 @@
+ 
+-  uint32_t version[3];
+-  memcpy(version, property_value, 3 * sizeof(uint32_t));
++  // The SBE1V1K factory RCP uses a fourth little-endian version word.
++  uint32_t version[4];
+ 
+-  if ( (property_id != PROP_SECONDARY_CPC_VERSION)
+-       || (status != SL_STATUS_OK && status != SL_STATUS_IN_PROGRESS)
+-       || (property_value == NULL || property_length != 3 * sizeof(uint32_t))) {
+-    FATAL("Cannot get Secondary CPC version (obsolete RCP firmware?)");
++  if (property_id != PROP_SECONDARY_CPC_VERSION
++      || (status != SL_STATUS_OK && status != SL_STATUS_IN_PROGRESS)
++      || property_value == NULL
++      || (property_length != 3 * sizeof(uint32_t) && property_length != sizeof(version))) {
++    FATAL("Invalid Secondary CPC version (property=0x%x status=%u len=%zu)",
++          (unsigned int)property_id, (unsigned int)status, property_length);
++    return;
+   }
+ 
+-  PRINT_INFO("Secondary CPC v%d.%d.%d", version[0], version[1], version[2]);
++  memcpy(version, property_value, property_length);
++  for (size_t i = 0; i < property_length / sizeof(uint32_t); i++) {
++    le32_to_cpus(&version[i]);
++  }
++
++  if (property_length == sizeof(version)) {
++    PRINT_INFO("Secondary CPC v%u.%u.%u.%u (len=%zu)",
++               version[0], version[1], version[2], version[3], property_length);
++  } else {
++    PRINT_INFO("Secondary CPC v%u.%u.%u (len=%zu)",
++               version[0], version[1], version[2], property_length);
++  }
+   secondary_cpc_version_received = true;
