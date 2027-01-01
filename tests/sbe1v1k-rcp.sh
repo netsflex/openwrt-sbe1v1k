@@ -7,6 +7,7 @@ sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 cd "$sandbox"
 mkdir lib hci
+python3 "$root/tests/sbe1v1k-xmodem.py" "$pkg/src"
 flags=
 if [ "$(uname)" != Linux ]; then flags=-DCHECK_ONLY; fi
 cc $flags -Wall -Wextra -Werror "$pkg/src/guard.c" -o guard
@@ -50,9 +51,10 @@ printf '%s\n' 'disable_encryption: false' 'binding_key_file: /etc/cpcd/binding.k
 touch lib/libcpc.so.3
 cat > lib/efr32-guard <<'SH'
 #!/bin/sh
-if [ "$1" = enter ]; then
+if [ "$1" = flash ]; then
 	test "$(cat profile)" = pending || exit 1
-	echo enter >> events
+	echo flash >> events
+	exit "${FAIL:-0}"
 else
 	exec ./guard "$@"
 fi
@@ -66,6 +68,7 @@ pidof() { test "$(tail -1 events)" = start; }
 sync() { :; }
 sleep() { :; }
 timeout() {
+	if [ "$1" = -s ]; then shift 2; fi
 	shift
 	if [ "$1" = ot-ctl ]; then echo "SL-OPENTHREAD/${VERSION:-2.7.3.0}_test"; else "$@"; fi
 }
@@ -79,10 +82,13 @@ reject sh run upgrade app "$digest" app --confirm
 test ! -e events && test ! -e profile || exit 1
 sh run upgrade app "$digest" stock --confirm
 test "$(cat profile)" = v6
-test "$(xargs < events)" = 'stop enter start'
+test "$(xargs < events)" = 'stop flash start'
+sh run upgrade app "$digest" stock --confirm
+test "$(cat profile)" = v6
 reject env FAIL=1 sh run recover stock --confirm
 test "$(cat profile)" = pending
 test ! -e lock
+reject sh run upgrade app "$digest" stock --confirm
 reject sh run recover stock --confirm
 test "$(cat profile)" = pending
 test "$(tail -1 events)" = stop

@@ -61,35 +61,80 @@ static int valid(size_t n)
 }
 
 #ifndef CHECK_ONLY
-// GPIO v2 offsets, independent of the legacy sysfs base. Acquire both
-// lines atomically, starting with BOOT and RESET asserted (active low).
-static int enter(void)
+#include <termios.h>
+#include "xmodem.h"
+
+static int pulse_reset(int fd, int boot)
+{
+	struct gpio_v2_line_values v = { .mask = 3, .bits = boot ? 1u : 3u };
+	if (ioctl(fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &v))
+		return -1;
+	sleep(1);
+	v.bits &= ~1u;
+	if (ioctl(fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &v))
+		return -1;
+	sleep(1);
+	v.bits |= 1;
+	if (ioctl(fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &v))
+		return -1;
+	sleep(2);
+	return 0;
+}
+
+static int flash(size_t len)
 {
 	char board[64];
 	FILE *name = fopen("/tmp/sysinfo/board_name", "r");
 	if (!name || !fgets(board, sizeof(board), name) || strcmp(board, "askey,sbe1v1k\n"))
 		return 1;
 	fclose(name);
+	FILE *profile = fopen("/etc/cpcd/rcp-profile", "r");
+	if (!profile || !fgets(board, sizeof(board), profile) || strcmp(board, "pending\n"))
+		return 1;
+	fclose(profile);
+
+	int uart = open("/dev/ttyMSM2", O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+	struct termios t;
+	if (uart < 0 || ioctl(uart, TIOCEXCL) || tcgetattr(uart, &t))
+		return 1;
+	cfmakeraw(&t);
+	t.c_cflag |= CLOCAL | CREAD | CRTSCTS;
+	t.c_cflag &= ~HUPCL;
+	t.c_iflag &= ~(IXON | IXOFF | IXANY);
+	t.c_cc[VMIN] = t.c_cc[VTIME] = 0;
+	if (cfsetispeed(&t, B115200) || cfsetospeed(&t, B115200) ||
+	    tcsetattr(uart, TCSANOW, &t) || tcflush(uart, TCIOFLUSH) ||
+	    fcntl(uart, F_SETFL, 0))
+		return 1;
+
+	// Acquire RESET and BOOT high, then hold BOOT low across RESET.
 	struct gpio_v2_line_request req = {
-		.offsets = {42, 64}, .consumer = "sbe1v1k-rcp",
-		.num_lines = 2, .config.flags = GPIO_V2_LINE_FLAG_OUTPUT,
+		.offsets = {42, 64}, .consumer = "sbe1v1k-rcp", .num_lines = 2,
+		.config = {
+			.flags = GPIO_V2_LINE_FLAG_OUTPUT, .num_attrs = 1,
+			.attrs = {{ .attr.id = GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES,
+				    .attr.values = 3, .mask = 3 }},
+		},
 	};
-	struct gpio_v2_line_values values = { .mask = 3, .bits = 1 };
 	struct gpiochip_info chip = {0};
 	int fd = open("/dev/gpiochip0", O_RDONLY | O_CLOEXEC);
 	if (fd < 0 || ioctl(fd, GPIO_GET_CHIPINFO_IOCTL, &chip) ||
 	    chip.lines != 65 || strcmp(chip.label, "1000000.pinctrl") ||
 	    ioctl(fd, GPIO_V2_GET_LINE_IOCTL, &req))
 		return 1;
-	usleep(200000);
-	int error = ioctl(req.fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &values);
-	sleep(2);
-	values.bits = 3;
-	if (ioctl(req.fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &values))
-		error = 1;
-	close(req.fd);
-	close(fd);
-	return error != 0;
+
+	struct gpio_v2_line_values high = { .mask = 3, .bits = 3 };
+	int failed = pulse_reset(req.fd, 1) || gecko_prompt(uart);
+	if (ioctl(req.fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &high) || failed) {
+		fprintf(stderr, "No confirmed Gecko upload menu or GPIO error\n");
+		return 1;
+	}
+	if (gecko_upload(uart, image, len)) {
+		fprintf(stderr, "No confirmed serial upload, leaving bootloader running\n");
+		return 1;
+	}
+	puts("Serial upload complete, resetting into application");
+	return pulse_reset(req.fd, 0) != 0;
 }
 #endif
 
@@ -113,8 +158,8 @@ int main(int argc, char **argv)
 	if (!strcmp(argv[1], "check"))
 		return 0;
 #ifndef CHECK_ONLY
-	if (!strcmp(argv[1], "enter"))
-		return enter();
+	if (!strcmp(argv[1], "flash"))
+		return flash(n);
 #endif
 	return 2;
 }

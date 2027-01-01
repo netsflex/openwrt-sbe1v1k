@@ -1,13 +1,21 @@
 --- a/third_party/openthread/repo/src/posix/platform/radio.cpp
 +++ b/third_party/openthread/repo/src/posix/platform/radio.cpp
-@@ -387,7 +387,9 @@
+@@ -387,7 +387,17 @@
  otRadioCaps otPlatRadioGetCaps(otInstance *aInstance)
  {
      OT_UNUSED_VARIABLE(aInstance);
 -    return GetRadioSpinel().GetRadioCaps();
-+    // Factory EFR32MG21 can accept a scan without sending its completion.
-+    // Let SubMac tune each channel and sample PHY_RSSI on the host instead.
-+    return static_cast<otRadioCaps>(GetRadioSpinel().GetRadioCaps() & ~OT_RADIO_CAPS_ENERGY_SCAN);
++    otRadioCaps caps = GetRadioSpinel().GetRadioCaps();
++
++    // Only the factory RCP accepts scans without delivering completion.
++    // Preserve native capabilities on newer RCPs, including CPC v6.
++    static constexpr char kFactory[] = "SL-OPENTHREAD/2.2.3.0_";
++    if ((caps & OT_RADIO_CAPS_ENERGY_SCAN) &&
++        strncmp(GetRadioSpinel().GetVersion(), kFactory, sizeof(kFactory) - 1) == 0)
++    {
++        caps = static_cast<otRadioCaps>(caps & ~OT_RADIO_CAPS_ENERGY_SCAN);
++    }
++    return caps;
  }
  
  const char *otPlatRadioGetVersionString(otInstance *aInstance)

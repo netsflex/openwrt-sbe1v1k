@@ -58,7 +58,10 @@ mkdir "$lock" || die 'Maintenance already locked'
 locked=1
 [ ! -L "$profile" ] && [ ! -L "$profile.new" ] || die 'Unsafe profile'
 if [ "$mode" = upgrade ] && [ -e "$profile" ]; then
-	[ "$(cat "$profile")" = v3 ] || die 'Expected stock profile'
+	case "$(cat "$profile")" in
+		v3|v6) ;;
+		*) die 'Pending or invalid profile, inspect before recovery' ;;
+	esac
 fi
 ls -ln "$key" | awk '$1=="-rw-------" && $3==0 && ($5==32 || $5==33) {ok=1} END{exit !ok}' ||
 	die 'Expected root-only factory binding file'
@@ -69,13 +72,13 @@ for conf in /etc/cpcd.conf "$lib/cpcd.conf"; do
 	grep -Fxq 'disable_encryption: false' "$conf" &&
 	grep -Fxq 'binding_key_file: /etc/cpcd/binding.key' "$conf" || die 'Expected encrypted CPC'
 done
-sed -e 's/^uart_device_baud:.*/uart_device_baud: 115200/' \
-	-e 's/^uart_hardflow:.*/uart_hardflow: false/' "$lib/cpcd.conf" > "$tmp/boot.conf"
 set_profile() {
 	echo "$1" > "$profile.new"
 	mv -f "$profile.new" "$profile"
 	sync
 }
+# Do not terminate an in-flight upload on SSH hangup.
+trap '' HUP
 set_profile pending
 "$service" stop
 for i in $(seq 1 10); do
@@ -83,9 +86,8 @@ for i in $(seq 1 10); do
 	sleep 1
 done
 if pidof cpcd otbr-agent cpc-hci-bridge >/dev/null; then die 'Radio busy, profile pending'; fi
-"$guard" enter "$app" || die 'GPIO failed, profile pending'
-LD_LIBRARY_PATH="$lib" timeout 180 "$lib/cpcd" -c "$tmp/boot.conf" \
-	--connect-to-bootloader --firmware-update "$app" || die 'Upload failed, profile pending. Inspect before recovery.'
+timeout -s KILL 180 "$guard" flash "$app" ||
+	die 'Upload or reset failed, profile pending. Inspect before recovery.'
 set_profile "$target"
 "$service" start
 for i in $(seq 1 30); do
