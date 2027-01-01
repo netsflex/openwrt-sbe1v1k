@@ -1,4 +1,4 @@
-Subject: [PATCH] wifi: ath12k: opt in to 5 GHz STA Direct Switch on QCN9274
+Subject: [PATCH] wifi: ath12k: use Direct Switch for STA uplinks on supported radios
 
 A routed station sends Ethernet packets to a next hop which need not
 be the AP. Use its default PPE virtual port and give the DS transmit
@@ -9,7 +9,7 @@ Match reinjection by the software peer ID and local source address.
 Publish the peer before redirecting the queue. Restore CPU delivery and
 drain the queue before changing the mapping. Retain the VP reference
 until vdev removal, as for APs. Keep WDS, MLO, P2P and TDLS out of
-this path. The ppe_ds_sta parameter defaults to off and is sampled at
+this path. The ppe_ds_sta parameter defaults to on and is sampled at
 authorization in addition to the existing ppe_ds_band mask.
 
 Adapted to the native qcom_ppe transport from the QSDK ath12k patches
@@ -56,7 +56,7 @@ index 993f831..ec38b87 100644
  	path->dev = ctx->dev;
  	ctx->dev = NULL;
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/ppe_ds.c b/drivers/net/wireless/ath/ath12k/wifi7/ppe_ds.c
-index 3024c8b..64946d6 100644
+index 3024c8b..4f0d754 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/ppe_ds.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/ppe_ds.c
 @@ -29,6 +29,15 @@
@@ -69,9 +69,9 @@ index 3024c8b..64946d6 100644
 +#define ATH12K_DS_AST_CACHE_SET GENMASK(23, 20)
 +
 +/* Sampled at authorization, like ppe_ds_band. */
-+static bool ppe_ds_sta;
++static bool ppe_ds_sta = true;
 +module_param(ppe_ds_sta, bool, 0644);
-+MODULE_PARM_DESC(ppe_ds_sta, "Enable experimental 5 GHz three-address STA Direct Switch");
++MODULE_PARM_DESC(ppe_ds_sta, "Enable three-address STA Direct Switch on ppe_ds_band (default on)");
  
  /* The bands whose radios use Direct Switch. It is read when a station is
   * authorized, so a change applies to stations which connect afterwards.
@@ -239,13 +239,7 @@ index 3024c8b..64946d6 100644
  }
  
  static bool ath12k_ds_band_enabled(struct ath12k_link_vif *arvif)
-@@ -847,9 +908,70 @@ static bool ath12k_ds_band_enabled(struct ath12k_link_vif *arvif)
- 	if (!chan)
- 		return false;
- 
-+	if (vif->type == NL80211_IFTYPE_STATION && chan->band != NL80211_BAND_5GHZ)
-+		return false;
-+
+@@ -850,6 +911,66 @@ static bool ath12k_ds_band_enabled(struct ath12k_link_vif *arvif)
  	return READ_ONCE(ppe_ds_band) & BIT(chan->band);
  }
  
@@ -257,8 +251,10 @@ index 3024c8b..64946d6 100644
 +	const u32 required = IEEE80211_OFFLOAD_ENCAP_ENABLED |
 +			     IEEE80211_OFFLOAD_DECAP_ENABLED;
 +
++	/* Radio support is established by ds_setup(). The common band
++	 * mask is evaluated against the current channel at authorization.
++	 */
 +	return READ_ONCE(ppe_ds_sta) && arvif->ar &&
-+	       arvif->ar->ab->hw_rev == ATH12K_HW_QCN9274_HW20 &&
 +	       !test_bit(ATH12K_FLAG_HW_CRYPTO_DISABLED, &arvif->ar->ab->dev_flags) &&
 +	       wdev && !wdev->use_4addr && !vif->p2p && !ieee80211_vif_is_mld(vif) &&
 +	       !sta->mlo && !sta->tdls && ether_addr_equal(sta->addr, vif->cfg.ap_addr) &&
@@ -310,7 +306,7 @@ index 3024c8b..64946d6 100644
  int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
  			     struct ath12k_link_sta *arsta, bool enable)
  {
-@@ -860,11 +982,20 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
+@@ -860,11 +981,20 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
  	struct ath12k_ds_peer *peer, *tmp;
  	struct ath12k_ds *ds;
  	unsigned long links = arvif->ahvif->links_map;
@@ -333,7 +329,7 @@ index 3024c8b..64946d6 100644
  	/* Authorization can follow AP/VLAN assignment. Never re-enable
  	 * AP-bound hardware forwarding for a four-address peer.
  	 */
-@@ -873,7 +1004,7 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
+@@ -873,7 +1003,7 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
  	/* The primary link is only set for multi-link stations. Another one
  	 * uses just the link it is associated on.
  	 */
@@ -342,7 +338,7 @@ index 3024c8b..64946d6 100644
  		link = ahsta->primary_link_id;
  		if (link >= IEEE80211_MLD_MAX_NUM_LINKS || !(links & BIT(link)))
  			return 0;
-@@ -889,25 +1020,33 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
+@@ -889,25 +1019,33 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
  	/* Frames of a multi-link station can arrive on any device of the
  	 * group, whose REO is not set up for that. Keep it on the CPU path.
  	 */
@@ -384,7 +380,7 @@ index 3024c8b..64946d6 100644
  		}
  		goto unlock;
  	}
-@@ -918,17 +1057,23 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
+@@ -918,17 +1056,23 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
  		ret = -ENOMEM;
  		goto unlock;
  	}
@@ -415,7 +411,7 @@ index 3024c8b..64946d6 100644
  	peer->ar = ar;
  	peer->vdev = arvif->vdev_id;
  	peer->vif = arvif->ahvif;
-@@ -940,12 +1085,37 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
+@@ -940,12 +1084,37 @@ int ath12k_wifi7_ds_sta_state(struct ath12k *ar, struct ath12k_link_vif *arvif,
  	spin_lock_bh(&ds->peer_lock);
  	list_add_tail(&peer->list, &ds->peers);
  	spin_unlock_bh(&ds->peer_lock);
@@ -434,7 +430,7 @@ index 3024c8b..64946d6 100644
 +			goto unlock;
 +		}
 +		WRITE_ONCE(arvif->ahvif->u.sta.ds_uplink, true);
-+		ath12k_info(ds->dp->ab, "Direct Switch active for 5 GHz STA uplink on %s\n",
++		ath12k_info(ds->dp->ab, "Direct Switch active for STA uplink on %s\n",
 +			    netdev_name(peer->dev));
 +		goto unlock;
 +	}
@@ -453,7 +449,7 @@ index 3024c8b..64946d6 100644
  unlock:
  	mutex_unlock(&ds->control_lock);
  	return ret;
-@@ -959,7 +1129,7 @@ void ath12k_wifi7_ds_vif_remove(struct ath12k_link_vif *arvif,
+@@ -959,7 +1128,7 @@ void ath12k_wifi7_ds_vif_remove(struct ath12k_link_vif *arvif,
  	struct ath12k_ds_vp *vp;
  	struct ath12k_ds *ds;
  	struct ath12k_dp *dp;
@@ -462,7 +458,7 @@ index 3024c8b..64946d6 100644
  	bool fault;
  
  	for (n = 0; n < ATH12K_MAX_DEVICES; n++) {
-@@ -982,11 +1152,10 @@ void ath12k_wifi7_ds_vif_remove(struct ath12k_link_vif *arvif,
+@@ -982,11 +1151,10 @@ void ath12k_wifi7_ds_vif_remove(struct ath12k_link_vif *arvif,
  				    ath12k_wmi_config_peer_ds(peer->ar, peer->addr,
  						      peer->vdev, 0, false))
  					fault = true;
@@ -478,7 +474,7 @@ index 3024c8b..64946d6 100644
  			}
  		}
  		for (i = 0; i < ATH12K_DS_VP_COUNT; i++) {
-@@ -995,18 +1164,7 @@ void ath12k_wifi7_ds_vif_remove(struct ath12k_link_vif *arvif,
+@@ -995,18 +1163,7 @@ void ath12k_wifi7_ds_vif_remove(struct ath12k_link_vif *arvif,
  				continue;
  			if (before) {
  				vp->closing = true;
@@ -498,7 +494,7 @@ index 3024c8b..64946d6 100644
  					fault = true;
  			} else {
  				/* Keep the VP/bank reserved on an unacknowledged delete.
-@@ -1046,9 +1204,14 @@ int ath12k_wifi7_ds_stop(struct ath12k_dp *dp)
+@@ -1046,9 +1203,14 @@ int ath12k_wifi7_ds_stop(struct ath12k_dp *dp)
  	mutex_lock(&ds->control_lock);
  	if (ds->stopped)
  		goto unlock;
@@ -516,7 +512,7 @@ index 3024c8b..64946d6 100644
  	list_for_each_entry(peer, &ds->peers, list) {
  		if (!test_bit(ATH12K_FLAG_CRASH_FLUSH, &peer->ar->ab->dev_flags))
  			ath12k_wmi_config_peer_ds(peer->ar, peer->addr, peer->vdev, 0, false);
-@@ -1064,6 +1227,11 @@ int ath12k_wifi7_ds_stop(struct ath12k_dp *dp)
+@@ -1064,6 +1226,11 @@ int ath12k_wifi7_ds_stop(struct ath12k_dp *dp)
  		ret = qcom_ppe_ds_stop(ds->handle);
  	if (ds->tcl_ready)
  		ath12k_wifi7_hal_ds_disable(dp->ab, ath12k_ds_srng(ds, &ds->tcl));

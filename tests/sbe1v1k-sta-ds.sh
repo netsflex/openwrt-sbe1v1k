@@ -1,10 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Read-only. Run on the router during bidirectional forwarded traffic.
-# ssh router 'sh -s -- wl0.1-sta0 10' < tests/sbe1v1k-sta-ds.sh
+# ssh router 'sh -s' < tests/sbe1v1k-sta-ds.sh
+# Optional arguments: STA interface, sampling interval in seconds.
 set -eu
 
-dev=${1:-wl0.1-sta0}
+dev=${1:-}
 seconds=${2:-10}
 debug=/sys/kernel/debug
 param=/sys/module/ath12k_wifi7/parameters/ppe_ds_sta
@@ -15,18 +16,29 @@ case "$seconds" in
 esac
 [ -r "$param" ] || fail "No ppe_ds_sta parameter in the loaded ath12k_wifi7 module"
 echo "ppe_ds_sta=$(cat "$param") (sampled at authorization)"
-iw dev "$dev" link | awk '$1 == "freq:" && $2 >= 4900 && $2 < 5925 {ok=1} END {exit !ok}' ||
-	fail "$dev is not connected on 5 GHz"
-
+# Discover active bindings, including STA interfaces without a default route.
+# Do not assume a radio number, frequency, order, or netifd naming scheme.
 radio=
+ambiguous="Multiple active STA bindings. Specify the interface as argument 1."
 for file in "$debug"/ath12k/*/direct_switch; do
 	[ -r "$file" ] || continue
-	if awk -v dev="$dev" '$1 == "sta_uplink:" dev {ok=1} END {exit !ok}' "$file"; then
-		[ -z "$radio" ] || fail "Ambiguous STA binding for $dev"
-		radio=$file
-	fi
+	matches=$(awk -v dev="$dev" '
+		/^sta_uplink:/ {
+			sub(/^sta_uplink:/, "", $1)
+			if (dev != "" && $1 != dev) next
+			if (++n > 1) exit 2
+			print $1
+		}' "$file") || fail "$ambiguous"
+	[ -n "$matches" ] || continue
+	[ -z "$radio" ] || fail "$ambiguous"
+	radio=$file
+	selected=$matches
 done
-[ -n "$radio" ] || fail "No Direct Switch peer for $dev. Check authorization and the band mask."
+[ -n "$radio" ] || fail "No matching STA Direct Switch peer. Check authorization and the band mask."
+dev=$selected
+freq=$(iw dev "$dev" link | awk '$1 == "freq:" {print $2; exit}')
+[ -n "$freq" ] || fail "$dev has no associated channel"
+echo "STA $dev at $freq MHz"
 
 sample() {
 	awk -v dev="$dev" '
