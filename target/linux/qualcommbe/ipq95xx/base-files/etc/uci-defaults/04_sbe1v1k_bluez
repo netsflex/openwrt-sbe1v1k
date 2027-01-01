@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Leave time for Thread on the shared radio. BlueZ uses 0.625 ms units.
+[ "$(cat /tmp/sysinfo/board_name)" = askey,sbe1v1k ] || exit 0
+conf=/etc/bluetooth/main.conf
+[ -f "$conf" ] && [ ! -L "$conf" ] || exit 0
+
+# Treat an explicit interval or window as a user-owned pair on sysupgrade.
+tmp=$(mktemp "$conf.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+cp -p "$conf" "$tmp" || exit 1
+awk '
+	/^[[:space:]]*\[/ { le = ($0 ~ /^[[:space:]]*\[LE\][[:space:]]*$/) }
+	le && /^[[:space:]]*Scan(Interval|Window)Discovery[[:space:]]*=/ { custom = 1 }
+	{ line[NR] = $0 }
+	function defaults() {
+		print "ScanIntervalDiscovery=18"
+		print "ScanWindowDiscovery=7"
+	}
+	END {
+		if (custom) exit 0
+		for (i = 1; i <= NR; i++) {
+			print line[i]
+			if (!added && line[i] ~ /^[[:space:]]*\[LE\][[:space:]]*$/) {
+				defaults()
+				added = 1
+			}
+		}
+		if (!added) {
+			print "[LE]"
+			defaults()
+		}
+	}
+' "$conf" > "$tmp" || exit 1
+[ -s "$tmp" ] || exit 0
+mv -f "$tmp" "$conf"

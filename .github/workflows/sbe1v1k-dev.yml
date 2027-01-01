@@ -48,6 +48,7 @@ jobs:
         run: |
           sh tests/sbe1v1k-extroot.sh
           sh tests/sbe1v1k-efr32.sh
+          sh tests/sbe1v1k-bluez.sh
           sh tests/sbe1v1k-rcp.sh
 
       - name: Prepare disposable Linux runner
