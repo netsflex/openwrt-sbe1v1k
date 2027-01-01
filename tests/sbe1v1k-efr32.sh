@@ -8,7 +8,10 @@ trap 'rm -rf "$sandbox"' EXIT
 cd "$sandbox"
 sed -e 's|/tmp/sysinfo/board_name|./board|' -e 's|/dev/ttyMSM2|/dev/null|g' \
     -e 's|/etc/cpcd/binding.key|./key|' -e 's|/etc/otbr|./otbr|g' -e 's|/var/run/cpcd|./run|g' "$src" > init
+# rc.common registers custom commands while sourcing the init script.
+extra_command() { echo "$1" >> commands; }
 . ./init
+test "$(cat commands)" = reset_thread
 config_load() { :; }
 config_get() { export "$1=$4"; }
 config_get_bool() {
@@ -50,3 +53,31 @@ expect 'cpc bluetooth'
 echo other > board
 expect ''
 echo 'PASS encrypted CPC startup and independent client selection'
+
+# Substitute the socket, backbone and executables, but run the real wrapper.
+sed -e 's|/var/run/cpcd|./run|g' -e 's|\[ -S ./run/cpcd_0/ctrl.cpcd.sock \]|true|' \
+    -e 's|/sys/class/net/|./|' -e 's|exec /usr/sbin/otbr-agent|exec echo|' \
+    -e 's|exec /usr/bin/cpc-hci-bridge|exec echo bluetooth|' \
+    "${src%/*}/efr32-client" > client
+mkdir br-lan
+service_running() { test "$1" = thread && test "$running" = 1; }
+procd_send_signal() {
+	test "$*" = 'efr32 thread 15' || exit 1
+	test "$signal_ok" = 1 || return 1
+	test "$(sh client bluetooth)" = bluetooth || exit 1
+	sh client thread br-lan 2 0 > launch
+}
+sleep() { :; }
+running=0 signal_ok=1
+if reset_thread; then exit 1; fi
+test ! -d run/efr32-reset-thread
+running=1 signal_ok=0
+if reset_thread 2>/dev/null; then exit 1; fi
+test ! -d run/efr32-reset-thread
+signal_ok=1
+normal=$(sh client thread br-lan 2 0)
+case "$normal" in *cpc-stack-reset*) exit 1 ;; esac
+reset_thread
+test "$(cat launch)" = "$normal&cpc-stack-reset"
+test "$(sh client thread br-lan 2 0)" = "$normal"
+echo 'PASS one-shot Thread stack reset and failed request cleanup'
