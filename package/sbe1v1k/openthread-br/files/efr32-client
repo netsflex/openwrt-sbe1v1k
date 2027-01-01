@@ -7,8 +7,12 @@ for attempt in $(seq 1 30); do
 			bluetooth) exec /usr/bin/cpc-hci-bridge ;;
 			thread)
 				if [ -d "/sys/class/net/$2" ]; then
+					reset=
+					if rmdir /var/run/cpcd/efr32-reset-thread 2>/dev/null; then
+						reset='&cpc-stack-reset'
+					fi
 					exec /usr/sbin/otbr-agent -I wpan0 -B "$2" --data-path /etc/otbr \
-						"--auto-attach=$4" "spinel+cpc://cpcd_0?iid=$3&iid-list=0&cpc-bus-speed=921600"
+						"--auto-attach=$4" "spinel+cpc://cpcd_0?iid=$3&iid-list=0&cpc-bus-speed=921600$reset"
 				fi ;;
 			*) exit 2 ;;
 		esac

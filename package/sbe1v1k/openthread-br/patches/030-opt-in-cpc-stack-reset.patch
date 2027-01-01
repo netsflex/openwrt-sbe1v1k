@@ -1,0 +1,16 @@
+--- a/cpc_interface.cpp
++++ b/cpc_interface.cpp
+@@ -239,9 +239,10 @@
+ {
+     otError error = OT_ERROR_NONE;
+ 
+-    // We are catching the SPINEL reset command and returning
+-    // a SPINEL reset response immediately
+-    if (IsSpinelResetCommand(aFrame, aLength))
++    // Keep SDK reset emulation on normal startup. Only an explicit recovery
++    // may forward the three-byte stack reset, never a shared platform reset.
++    if (IsSpinelResetCommand(aFrame, aLength) &&
++        !(aLength == 3 && aFrame[2] == SPINEL_RESET_STACK && mRadioUrl.HasParam("cpc-stack-reset")))
+     {
+         SendResetResponse();
+         return error;
