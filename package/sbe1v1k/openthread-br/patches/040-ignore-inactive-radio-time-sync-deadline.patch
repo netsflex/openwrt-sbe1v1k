@@ -1,0 +1,22 @@
+Subject: [PATCH] spinel: ignore the RCP clock deadline while time sync is off
+
+After the interface goes down, CalcRcpTimeOffset skips recalculation.
+An expired deadline would keep the POSIX main loop polling without sleep.
+Hide only this deadline while inactive, retaining it so a late re-enable
+can immediately refresh the offset. TX and energy scan deadlines still apply.
+
+--- a/third_party/openthread/repo/src/lib/spinel/radio_spinel.hpp
++++ b/third_party/openthread/repo/src/lib/spinel/radio_spinel.hpp
+@@ -817,7 +817,10 @@
+      *
+-     * @returns The timepoint to start the recalculation of RCP time offset.
++     * @returns The next recalculation time, or UINT64_MAX while time sync is inactive.
+      */
+-    uint64_t GetNextRadioTimeRecalcStart(void) const { return mRadioTimeRecalcStart; }
++    uint64_t GetNextRadioTimeRecalcStart(void) const
++    {
++        return (mTimeSyncEnabled && mTimeSyncOn) ? mRadioTimeRecalcStart : UINT64_MAX;
++    }
+ 
+     /**
+      * Gets the current estimated time on RCP.
