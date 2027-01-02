@@ -102,9 +102,9 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  		}
 +		tx_irqs++;
  
- 		pr_debug("TXCMPL ring: %d IRQ:%d request success: %s\n",
- 			 txcmpl->ring_start + i,
-@@ -469,22 +485,22 @@
+ 		/* Each Tx completion ring serves the Tx descriptor ring of one
+ 		 * core (see edma_cfg_tx_fill_per_port_tx_map()), so steer its
+@@ -477,22 +493,22 @@
  	}
  
  	/* Request IRQ for RXDESC rings. */
@@ -135,7 +135,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  			 rx->ring_start + i);
  
  		irq_set_status_flags(edma_ctx->intr_info.intr_rx[i], IRQ_DISABLE_UNLAZY);
-@@ -496,8 +512,9 @@
+@@ -504,8 +520,9 @@
  		if (ret) {
  			pr_err("RXDESC ring IRQ:%d request failed\n",
  			       edma_ctx->intr_info.intr_rx[i]);
@@ -146,7 +146,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  
  		/* Each Rx desc ring serves the PPE queues of one core (see
  		 * edma_cfg_rx_rps_hash_map()), so steer its interrupt to that
-@@ -512,35 +529,40 @@
+@@ -527,36 +544,41 @@
  	if (ret) {
  		pr_err("MISC IRQ:%d request failed\n",
  		       edma_ctx->intr_info.intr_misc);
@@ -185,6 +185,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
 -rxdesc_irq_name_alloc_fail:
 -	for (i = 0; i < txcmpl->num_rings; i++) {
 -		synchronize_irq(edma_ctx->intr_info.intr_txcmpl[i]);
+-		irq_update_affinity_hint(edma_ctx->intr_info.intr_txcmpl[i], NULL);
 -		free_irq(edma_ctx->intr_info.intr_txcmpl[i],
 -			 (void *)&edma_ctx->txcmpl_rings[i]);
 -	}
@@ -196,6 +197,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
 +
 +	while (tx_irqs) {
 +		tx_irqs--;
++		irq_update_affinity_hint(edma_ctx->intr_info.intr_txcmpl[tx_irqs], NULL);
 +		free_irq(edma_ctx->intr_info.intr_txcmpl[tx_irqs],
 +			 (void *)&edma_ctx->txcmpl_rings[tx_irqs]);
 +	}
@@ -210,7 +212,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  
  	return ret;
  }
-@@ -552,17 +574,20 @@
+@@ -569,17 +591,20 @@
  	struct edma_ring_info *rx = hw_info->rx;
  	char edma_irq_name[EDMA_IRQ_NAME_SIZE];
  	struct device *dev = ppe_dev->dev;
@@ -237,7 +239,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  	}
  
  	/* Get TXCMPL rings IRQ numbers. */
-@@ -571,23 +596,22 @@
+@@ -588,23 +613,22 @@
  			 txcmpl->ring_start + i);
  		edma_ctx->intr_info.intr_txcmpl[i] = of_irq_get_byname(edma_np, edma_irq_name);
  		if (edma_ctx->intr_info.intr_txcmpl[i] < 0) {
@@ -268,7 +270,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  	}
  
  	/* Get RXDESC rings IRQ numbers. */
-@@ -596,12 +620,10 @@
+@@ -613,12 +637,10 @@
  			 rx->ring_start + i);
  		edma_ctx->intr_info.intr_rx[i] = of_irq_get_byname(edma_np, edma_irq_name);
  		if (edma_ctx->intr_info.intr_rx[i] < 0) {
@@ -283,7 +285,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  		}
  
  		dev_dbg(dev, "%s: intr_info.intr_rx[%u] = %u\n",
-@@ -611,19 +633,27 @@
+@@ -628,19 +650,27 @@
  	/* Get misc IRQ number. */
  	edma_ctx->intr_info.intr_misc = of_irq_get_byname(edma_np, "misc");
  	if (edma_ctx->intr_info.intr_misc < 0) {
@@ -318,7 +320,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  }
  
  static int edma_alloc_rings(void)
-@@ -652,27 +682,36 @@
+@@ -669,27 +699,36 @@
  	struct device *dev = ppe_dev->dev;
  	struct reset_control *edma_hw_rst;
  	struct device_node *edma_np;
@@ -361,7 +363,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  }
  
  static int edma_hw_configure(void)
-@@ -759,13 +798,13 @@
+@@ -776,13 +815,13 @@
  	reg = EDMA_BASE_OFFSET + EDMA_REG_DMAR_CTRL_ADDR;
  	ret = regmap_write(regmap, reg, data);
  	if (ret)
@@ -377,7 +379,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  
  	/* Set Miscellaneous error interrupt mask. */
  	data = EDMA_MISC_AXI_RD_ERR_MASK |
-@@ -789,7 +828,7 @@
+@@ -806,7 +845,7 @@
  	reg = EDMA_BASE_OFFSET + EDMA_REG_PORT_CTRL_ADDR;
  	ret = regmap_write(regmap, reg, data);
  	if (ret)
@@ -386,7 +388,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  
  	ret = (int)edma_configure_ucast_prio_map_tbl();
  	if (ret) {
-@@ -811,8 +850,8 @@
+@@ -828,8 +867,8 @@
  
  edma_cfg_rx_rps_hash_map_failed:
  configure_ucast_prio_map_tbl_failed:
@@ -396,7 +398,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  edma_cfg_rx_rings_failed:
  	edma_cfg_tx_rings_cleanup();
  	edma_cfg_rx_rings_cleanup();
-@@ -824,6 +863,21 @@
+@@ -841,6 +880,21 @@
  	return ret;
  }
  
@@ -418,7 +420,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  /**
   * edma_destroy - EDMA Destroy.
   * @ppe_dev: PPE device
-@@ -854,34 +908,36 @@
+@@ -872,34 +926,36 @@
  
  		free_irq(edma_ctx->intr_info.intr_txcmpl[i],
  			 (void *)&edma_ctx->txcmpl_rings[i]);
@@ -463,7 +465,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  }
  
  /* EDMA Rx RPS core sysctl table */
-@@ -941,27 +997,29 @@
+@@ -960,27 +1016,29 @@
  	ret = edma_clock_configure();
  	if (ret) {
  		dev_err(dev, "Error in configuring the EDMA clocks\n");
@@ -497,7 +499,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  	}
  
  	edma_cfg_rx_enable_interrupts();
-@@ -970,4 +1028,12 @@
+@@ -989,4 +1047,12 @@
  	dev_info(dev, "EDMA configuration successful\n");
  
  	return 0;

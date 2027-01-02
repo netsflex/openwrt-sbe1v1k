@@ -8,13 +8,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ucode
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL=https://github.com/ucode-lang/ucode.git
-PKG_SOURCE_DATE:=2026-11-30
-PKG_SOURCE_VERSION:=dcfb42fce160eba72cb351875cf3380d6c00270e
-PKG_MIRROR_HASH:=cc422fb08f9c3af46cbb23c1c5aa61097073a2e4acb3c0bf776e6808a217b0cc
+PKG_SOURCE_DATE:=2026-12-13
+PKG_SOURCE_VERSION:=fda347dd78e9e5be0bc52ec64ee8b99103ee4cbe
+PKG_MIRROR_HASH:=2364d0ef01f119365e003e84b8cf4ee92aef4cd97a4951fc2fdba7f9074b2712
 PKG_MAINTAINER:=
 PKG_LICENSE:=ISC
 
@@ -77,6 +77,15 @@ define Package/ucode/description
  script language and Jinja-inspired templating.
 endef
 
+define Package/udbg
+  $(Package/ucode/default)
+  TITLE:=ucode interactive debugger client
+  DEPENDS:=+libucode
+endef
+
+define Package/udbg/description
+ Interactive command-line debugger client for ucode scripts and processes.
+endef
 
 define Package/libucode
   $(Package/ucode/default)
@@ -127,7 +136,14 @@ endef
 
 define Package/ucode/install
 	$(INSTALL_DIR) $(1)/usr/bin
-	$(CP) $(PKG_INSTALL_DIR)/usr/bin/u* $(1)/usr/bin/
+	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/ucode $(1)/usr/bin/
+	$(CP) $(PKG_INSTALL_DIR)/usr/bin/utpl $(1)/usr/bin/
+	$(CP) $(PKG_INSTALL_DIR)/usr/bin/ucc $(1)/usr/bin/
+endef
+
+define Package/udbg/install
+	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/udbg $(1)/usr/bin/
 endef
 
 define Package/libucode/install
@@ -137,7 +153,7 @@ endef
 
 
 $(eval $(call UcodeModule, \
-	debug, DEBUG_SUPPORT, +libubox +libucode, \
+	debug, DEBUG_SUPPORT, +libubox +libucode +udbg, \
 	The debug plugin module provides runtime debugging and introspection facilities.))
 
 $(eval $(call UcodeModule, \
@@ -210,6 +226,7 @@ $(eval $(call UcodeModule, \
 
 $(eval $(call BuildPackage,libucode))
 $(eval $(call BuildPackage,ucode))
+$(eval $(call BuildPackage,udbg))
 
 $(foreach mod,$(UCODE_MODULES), \
 	$(eval $(call BuildPackage,$(mod))))
