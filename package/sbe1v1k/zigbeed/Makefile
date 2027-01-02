@@ -54,8 +54,10 @@ define Download/zigbeed_python
 endef
 $(eval $(call Download,zigbeed_python))
 
+# In OpenWrt's C locale, unzip decodes the SDK's UTF-8 filenames differently
+# in the local and central ZIP headers and returns a warning as a failure.
 define Build/Prepare
-	unzip -qo $(DL_DIR)/$(PKG_SOURCE) -d $(PKG_BUILD_DIR)/sdk
+	LC_ALL=C.UTF-8 unzip -qo $(DL_DIR)/$(PKG_SOURCE) -d $(PKG_BUILD_DIR)/sdk
 	unzip -qo $(DL_DIR)/slc-6.0.22-$(SLC_ZIP) -d $(PKG_BUILD_DIR)/slc
 	unzip -qo $(DL_DIR)/$(PY_ZIP) -d $(PKG_BUILD_DIR)/py
 	cd $(PKG_BUILD_DIR) && bash $(CURDIR)/files/generate.sh
