@@ -117,6 +117,13 @@ head /sys/kernel/debug/ppe/flows             # should list flows with packet cou
 If something misbehaves, set `flow_offloading_hw` to `0` and restart the
 firewall. If that fixes it, the problem is in the offload path.
 
+The `dev` image includes `luci-app-ppe-status`. Open **Status → Overview →
+PPE Hardware Offload** to see how many of the 4,096 hardware entries are
+in use and the separate IPv4 and IPv6 counts. A connection can use an
+entry in each direction. The read-only RPC returns totals and status
+flags only. It displays **Off** when the flow table is unbound and hides
+the section when the driver statistics are unavailable.
+
 ## Direct Switch
 
 With ordinary offload, the CPU still handles every packet to and from Wi-Fi

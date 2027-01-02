@@ -4,9 +4,10 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ppe-status
 PKG_VERSION:=1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_MAINTAINER:=Łukasz Szczur <lukasz2317@gmail.com>
+PKG_BUILD_DEPENDS:=luci-base/host
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -24,7 +25,18 @@ define Package/luci-app-ppe-status/description
   forwards in hardware, and how full its flow table is.
 endef
 
+define Package/luci-i18n-ppe-status-zh-cn
+  SECTION:=luci
+  CATEGORY:=LuCI
+  TITLE:=Simplified Chinese translation for LuCI PPE status
+  HIDDEN:=1
+  DEFAULT:=LUCI_LANG_zh_Hans
+  DEPENDS:=luci-app-ppe-status
+  PKGARCH:=all
+endef
+
 define Build/Compile
+	po2lmo ./po/zh_Hans/ppe-status.po $(PKG_BUILD_DIR)/ppe-status.zh-cn.lmo
 endef
 
 define Package/luci-app-ppe-status/install
@@ -48,4 +60,10 @@ define Package/luci-app-ppe-status/postinst
 exit 0
 endef
 
+define Package/luci-i18n-ppe-status-zh-cn/install
+	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/ppe-status.zh-cn.lmo $(1)/usr/lib/lua/luci/i18n/
+endef
+
 $(eval $(call BuildPackage,luci-app-ppe-status))
+$(eval $(call BuildPackage,luci-i18n-ppe-status-zh-cn))

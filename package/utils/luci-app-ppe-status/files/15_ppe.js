@@ -8,16 +8,16 @@ var callGetFlows = rpc.declare({
 });
 
 function progressbar(value, max) {
-	var pc = Math.floor((100 / max) * value);
+	var pc = 100 * value / max;
 
 	return E('div', {
 		'class': 'cbi-progressbar',
-		'title': '%d / %d (%d%%)'.format(value, max, pc)
+		'title': '%d / %d (%.1f%%)'.format(value, max, pc)
 	}, E('div', { 'style': 'width:%.2f%%'.format(pc) }));
 }
 
 return baseclass.extend({
-	title: _('Hardware Offload'),
+	title: _('PPE Hardware Offload'),
 
 	load: function() {
 		return L.resolveDefault(callGetFlows(), {});
