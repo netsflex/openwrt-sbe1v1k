@@ -26,14 +26,23 @@ const methods = {
 				bound: false,
 				ipv4: 0,
 				ipv6: 0,
+				tcp: 0,
+				udp: 0,
 				size: small ? 2048 : 4096
 			};
 
 			for (let line = fd.read('line'); length(line); line = fd.read('line')) {
 				if (index(line, 'bound:') == 0)
 					res.bound = (index(line, 'bound:1') == 0);
-				else if (index(line, ' -> ') > 0 && index(line, ' valid:1 ') > 0)
+				else if (index(line, ' -> ') > 0 && index(line, ' valid:1 ') > 0) {
 					res[ord(line) == ord('[') ? 'ipv6' : 'ipv4']++;
+
+					// PPE protocol codes differ from IP protocol numbers.
+					if (index(line, ' proto:1 ') > 0)
+						res.tcp++;
+					else if (index(line, ' proto:2 ') > 0)
+						res.udp++;
+				}
 			}
 
 			fd.close();

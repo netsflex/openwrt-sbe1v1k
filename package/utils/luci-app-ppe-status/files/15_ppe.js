@@ -28,23 +28,26 @@ return baseclass.extend({
 		if (!ppe || !ppe.available)
 			return null;
 
-		var fields = ppe.bound ? [
-			_('Flows in hardware'), progressbar(ppe.ipv4 + ppe.ipv6, ppe.size),
-			_('IPv4'), String(ppe.ipv4),
-			_('IPv6'), String(ppe.ipv6)
-		] : [
-			_('Status'), _('Off')
-		];
+		function row(label, value, secondLabel, secondValue) {
+			var cells = [
+				E('td', { 'class': 'td left', 'width': '33%' }, [ label ]),
+				E('td', { 'class': 'td left', 'colspan': secondLabel ? 1 : 3 }, [ value ])
+			];
 
-		var table = E('table', { 'class': 'table' });
+			if (secondLabel) {
+				cells.push(E('td', { 'class': 'td left', 'width': '33%' }, [ secondLabel ]));
+				cells.push(E('td', { 'class': 'td left' }, [ secondValue ]));
+			}
 
-		for (var i = 0; i < fields.length; i += 2) {
-			table.appendChild(E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td left', 'width': '33%' }, [ fields[i] ]),
-				E('td', { 'class': 'td left' }, [ fields[i + 1] ])
-			]));
+			return E('tr', { 'class': 'tr' }, cells);
 		}
 
-		return table;
+		return E('table', { 'class': 'table' }, ppe.bound ? [
+			row(_('Flows in hardware'), progressbar(ppe.ipv4 + ppe.ipv6, ppe.size)),
+			row(_('IPv4'), String(ppe.ipv4), _('IPv6'), String(ppe.ipv6)),
+			row(_('TCP'), String(ppe.tcp), _('UDP'), String(ppe.udp))
+		] : [
+			row(_('Status'), _('Off'))
+		]);
 	}
 });
