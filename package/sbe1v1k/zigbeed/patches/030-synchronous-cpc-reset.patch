@@ -1,0 +1,16 @@
+Subject: [PATCH] spinel: honor synchronous CPC reset replies on the Zigbeed host
+
+--- a/sdk/util/third_party/openthread/src/lib/spinel/spinel_driver.cpp
++++ b/sdk/util/third_party/openthread/src/lib/spinel/spinel_driver.cpp
+@@ -150,7 +150,10 @@
+     mIsCoprocessorReady = false;
+     mWaitingKey         = SPINEL_PROP_LAST_STATUS;
+ 
+-    if (aSoftwareReset && (SendReset(SPINEL_RESET_STACK) == OT_ERROR_NONE) && (WaitResponse() == OT_ERROR_NONE))
++    // CPC emulates a stack reset inline. Do not block on a second frame
++    // when the response callback already marked the coprocessor ready.
++    if (aSoftwareReset && (SendReset(SPINEL_RESET_STACK) == OT_ERROR_NONE) &&
++        (mIsCoprocessorReady || (WaitResponse() == OT_ERROR_NONE)))
+     {
+         VerifyOrExit(mIsCoprocessorReady, resetDone = false);
+         LogCrit("Software reset co-processor successfully");

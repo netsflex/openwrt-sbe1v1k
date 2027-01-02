@@ -82,10 +82,10 @@ trap '' HUP
 set_profile pending
 "$service" stop
 for i in $(seq 1 10); do
-	pidof cpcd otbr-agent cpc-hci-bridge >/dev/null || break
+	pidof cpcd otbr-agent cpc-hci-bridge zigbeed >/dev/null || break
 	sleep 1
 done
-if pidof cpcd otbr-agent cpc-hci-bridge >/dev/null; then die 'Radio busy, profile pending'; fi
+if pidof cpcd otbr-agent cpc-hci-bridge zigbeed >/dev/null; then die 'Radio busy, profile pending'; fi
 timeout -s KILL 180 "$guard" flash "$app" ||
 	die 'Upload or reset failed, profile pending. Inspect before recovery.'
 set_profile "$target"

@@ -5,19 +5,31 @@ set -eu
 src=$PWD/package/sbe1v1k/openthread-br/files/efr32.init
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
+if [ "$(uname)" = Linux ]; then
+	cc -std=c18 -Wall -Wextra -Werror -Ipackage/sbe1v1k/zigbeed/files \
+		tests/sbe1v1k-zigbeed.c -lutil -o "$sandbox/pty-test"
+	(cd "$sandbox" && ./pty-test)
+fi
 cd "$sandbox"
 sed -e 's|/etc/cpcd/rcp-profile|./profile|' -e 's|/usr/lib/efr32-v6|./lib|' -e 's|/tmp/sysinfo/board_name|./board|' -e 's|/dev/ttyMSM2|/dev/null|g' \
+    -e 's|/usr/sbin/zigbeed|./zigbeed|' -e 's|/var/run/zigbeed|./pty|' \
     -e 's|/etc/cpcd/binding.key|./key|' -e 's|/etc/otbr|./otbr|g' -e 's|/var/run/cpcd|./run|g' "$src" > init
 # rc.common registers custom commands while sourcing the init script.
 extra_command() { echo "$1" >> commands; }
 . ./init
 test "$(cat commands)" = reset_thread
 config_load() { :; }
-config_get() { export "$1=$4"; }
+config_get() {
+	case "$1" in
+		iid) iid=${thread_iid:-$4} ;;
+		*) export "$1=$4" ;;
+	esac
+}
 config_get_bool() {
 	case "$1" in
 		bluetooth) bluetooth=$bt ;;
 		thread) thread=$ot ;;
+		zigbee) zigbee=${zb:-$4} ;;
 		auto_attach) auto_attach=$4 ;;
 	esac
 }
@@ -60,7 +72,27 @@ echo 'disable_encryption: false' > lib/cpcd.conf
 expect 'cpc bluetooth thread'
 grep -Fxq 'command ./lib/cpcd -c ./lib/cpcd.conf' params
 test "$(grep -Fxc 'env LD_LIBRARY_PATH=./lib' params)" = 3
+touch zigbeed
+chmod +x zigbeed
+: > params
+expect 'cpc bluetooth thread zigbee'
+grep -Fxq 'command /usr/libexec/efr32-client zigbee' params
+test "$(grep -Fxc 'env LD_LIBRARY_PATH=./lib' params)" = 4
+thread_iid=1
+expect 'cpc bluetooth thread'
+grep -q 'IID 1 is in use' messages
+bt=0 ot=0
+expect 'cpc zigbee'
+mv key saved-key
+expect ''
+mv saved-key key
+zb=0
+expect ''
+bt=1 ot=1 thread_iid=2
+expect 'cpc bluetooth thread'
+zb=1
 echo v3 > profile
+expect 'cpc bluetooth thread'
 bt=0
 expect 'cpc thread'
 ot=0
@@ -69,14 +101,30 @@ bt=1
 expect 'cpc bluetooth'
 echo other > board
 expect ''
-echo 'PASS encrypted CPC startup and independent client selection'
+echo 'PASS encrypted CPC startup, v6 Zigbee gating and independent client selection'
 
 # Substitute the socket, backbone and executables, but run the real wrapper.
 sed -e 's|/var/run/cpcd|./run|g' -e 's|\[ -S ./run/cpcd_0/ctrl.cpcd.sock \]|true|' \
+    -e "s|/etc/zigbeed|$PWD/state|g" -e "s|/var/run/zigbeed|$PWD/pty|g" \
+    -e 's|exec /usr/sbin/zigbeed|exec echo|' \
     -e 's|/sys/class/net/|./|' -e 's|exec /usr/sbin/otbr-agent|exec echo|' \
     -e 's|exec /usr/bin/cpc-hci-bridge|exec echo bluetooth|' \
     "${src%/*}/efr32-client" > client
 mkdir br-lan
+test "$(sh client zigbee)" = "-r spinel+cpc://cpcd_0?iid=1&iid-list=0&cpc-bus-speed=921600 -p $PWD/pty/ttyZigbeeNCP -d 2"
+for dir in state pty; do
+	test "$(ls -ld "$dir" | cut -c1-10)" = drwx------
+done
+mv state real-state
+ln -s real-state state
+if sh client zigbee; then exit 1; fi
+rm state
+ln -s /proc/0/fd/0 pty/ttyZigbeeNCP
+stop_service thread
+test -L pty/ttyZigbeeNCP
+stop_service zigbee
+test ! -L pty/ttyZigbeeNCP
+echo 'PASS private Zigbeed state and EZSP path'
 service_running() { test "$1" = thread && test "$running" = 1; }
 procd_send_signal() {
 	test "$*" = 'efr32 thread 15' || exit 1

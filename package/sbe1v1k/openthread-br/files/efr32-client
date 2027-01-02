@@ -5,6 +5,16 @@ for attempt in $(seq 1 30); do
 	if [ -S /var/run/cpcd/cpcd_0/ctrl.cpcd.sock ]; then
 		case "$1" in
 			bluetooth) exec /usr/bin/cpc-hci-bridge ;;
+			zigbee)
+				# The SDK stores host_token.nvm and its other state relative to cwd.
+				umask 077
+				for dir in /etc/zigbeed /var/run/zigbeed; do
+					[ ! -L "$dir" ] && mkdir -p "$dir" && chmod 700 "$dir" || exit 1
+				done
+				cd /etc/zigbeed || exit 1
+				exec /usr/sbin/zigbeed -r 'spinel+cpc://cpcd_0?iid=1&iid-list=0&cpc-bus-speed=921600' \
+					-p /var/run/zigbeed/ttyZigbeeNCP -d 2
+				;;
 			thread)
 				if [ -d "/sys/class/net/$2" ]; then
 					reset=
@@ -19,5 +29,5 @@ for attempt in $(seq 1 30); do
 	fi
 	sleep 1
 done
-echo "EFR32 $1 waiting for CPCd or backbone $2 timed out" >&2
+echo "EFR32 $1 waiting for CPCd or backbone ${2:-} timed out" >&2
 exit 1

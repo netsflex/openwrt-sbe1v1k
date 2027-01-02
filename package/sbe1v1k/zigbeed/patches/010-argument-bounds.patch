@@ -1,0 +1,69 @@
+Subject: [PATCH] zigbeed: bound arguments and allow CLI-only startup
+
+--- a/project/app.c
++++ b/project/app.c
+@@ -172,7 +172,9 @@
+   ssize_t argCount = 0;
+   FILE *fp = fopen(confFilePath, "r");
+   if (fp == NULL) {
+-    fprintf(stderr, "Cannot open file %s\n", confFilePath);
++    if (errno != ENOENT) {
++      fprintf(stderr, "Cannot open file %s\n", confFilePath);
++    }
+     return 0; // no config file
+   }
+ 
+@@ -194,6 +196,11 @@
+       key[127] = '\0';
+       val[127] = '\0';
+ 
++      if (argCount + 2 > aArgVectorSize) {
++        free(line);
++        fclose(fp);
++        return -1;
++      }
+       aArgVector[argCount] = malloc(sizeof(char) * (strlen(key) + 2 + 1)); // make room for "--" & null terminated character.
+       if (aArgVector[argCount] == NULL) {
+         return ENOMEM;
+@@ -205,7 +212,7 @@
+       if (aArgVector[argCount] == NULL) {
+         return ENOMEM;
+       }
+-      strncpy(aArgVector[argCount], val, strlen(val));
++      memcpy(aArgVector[argCount], val, strlen(val) + 1);
+       argCount++;
+     }
+   }
+@@ -240,19 +247,20 @@
+         PrintUsage(aArgVector[0], stdout, OT_EXIT_SUCCESS);
+         break;
+       case OT_POSIX_OPT_EZSP_INTERFACE:
+-        if (strlen(optarg) > SERIAL_PORT_NAME_MAX_LEN) {
++        if (strlen(optarg) >= SERIAL_PORT_NAME_MAX_LEN) {
+           fprintf(stderr, "Error: ezsp-interface name too long\n");
+           exit(OT_EXIT_INVALID_ARGUMENTS);
+         }
+         strcpy(serialPort, optarg);
+         break;
+       case OT_POSIX_OPT_RADIO_URL:
+-        if (strlen(optarg) > RADIO_URL_MAX_LEN) {
++        if (strlen(optarg) >= RADIO_URL_MAX_LEN) {
+           fprintf(stderr, "Error: Radio URL too long\n");
+           exit(OT_EXIT_INVALID_ARGUMENTS);
+         }
+         strcpy(radioUrl, optarg);
+-        aConfig->mPlatformConfig.mCoprocessorUrls.mUrls[aConfig->mPlatformConfig.mCoprocessorUrls.mNum++] = radioUrl;
++        aConfig->mPlatformConfig.mCoprocessorUrls.mUrls[0] = radioUrl;
++        aConfig->mPlatformConfig.mCoprocessorUrls.mNum = 1;
+         break;
+       case OT_POSIX_OPT_VERBOSE:
+         aConfig->mIsVerbose = (bool)atoi(optarg);
+@@ -279,7 +287,7 @@
+   config.mLogLevel                      = OT_LOG_LEVEL_CRIT;
+ 
+   int confArgc = 30;
+-  char *confArgv[confArgc + 1];
++  char *confArgv[confArgc + 2];
+   for (int i = confArgc + 1; i; i--) {
+     confArgv[i] = NULL;
+   }

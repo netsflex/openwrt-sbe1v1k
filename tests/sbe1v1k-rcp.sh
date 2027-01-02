@@ -64,7 +64,10 @@ printf '%s\n' '#!/bin/sh' 'exit "${FAIL:-0}"' > lib/cpcd
 chmod +x service lib/cpcd lib/efr32-guard
 cat > run <<'SH'
 uci() { echo 1; }
-pidof() { test "$(tail -1 events)" = start; }
+pidof() {
+	case " $* " in *" zigbeed "*) [ "${ZIGBEE_BUSY:-0}" != 1 ] || return 0 ;; esac
+	test "$(tail -1 events)" = start
+}
 sync() { :; }
 sleep() { :; }
 timeout() {
@@ -85,6 +88,9 @@ test "$(cat profile)" = v6
 test "$(xargs < events)" = 'stop flash start'
 sh run upgrade app "$digest" stock --confirm
 test "$(cat profile)" = v6
+reject env ZIGBEE_BUSY=1 sh run recover stock --confirm
+grep -q 'Radio busy' log
+test "$(tail -1 events)" = stop
 reject env FAIL=1 sh run recover stock --confirm
 test "$(cat profile)" = pending
 test ! -e lock

@@ -37,7 +37,7 @@ radio_process() {
 }
 
 start_service() {
-	local bluetooth thread backbone iid auto_attach
+	local bluetooth thread zigbee backbone iid auto_attach
 	[ "$(cat /tmp/sysinfo/board_name)" = askey,sbe1v1k ] || return 0
 	[ -c /dev/ttyMSM2 ] || { logger -t efr32 'Missing /dev/ttyMSM2'; return 1; }
 	local profile=/etc/cpcd/rcp-profile private_lib= daemon=/usr/bin/cpcd conf=/etc/cpcd.conf
@@ -58,15 +58,24 @@ start_service() {
 	config_load efr32
 	config_get_bool bluetooth main bluetooth 1
 	config_get_bool thread main thread 1
+	config_get_bool zigbee main zigbee 1
 	config_get backbone main backbone br-lan
 	config_get iid main iid 2
 	config_get_bool auto_attach main auto_attach 0
-	[ "$bluetooth$thread" != 00 ] || return 0
+	# Only the v6 Multi-PAN image implements the framing used by Zigbeed.
+	# Preserve existing Thread configurations, including those using IID 1.
+	if [ -z "$private_lib" ] || [ ! -x /usr/sbin/zigbeed ]; then
+		zigbee=0
+	elif [ "$zigbee" = 1 ] && [ "$thread" = 1 ] && [ "$iid" = 1 ]; then
+		logger -t efr32 'Zigbee paused: IID 1 is in use by Thread'
+		zigbee=0
+	fi
+	[ "$bluetooth$thread$zigbee" != 000 ] || return 0
 
 	# Normal CPCd startup must never provision a new binding on this board.
 	local key=/etc/cpcd/binding.key
 	if [ ! -f "$key" ] || [ ! -s "$key" ] || [ -L "$key" ] || [ ! -r "$key" ]; then
-		logger -t efr32 "Missing or unusable $key; encrypted CPC, Bluetooth and Thread paused. No binding attempted."
+		logger -t efr32 "Missing or unusable $key; encrypted radio clients paused. No binding attempted."
 		return 0
 	fi
 	mkdir -p /var/run/cpcd || return 1
@@ -81,6 +90,20 @@ start_service() {
 		chmod 700 /etc/otbr
 		radio_process thread /usr/libexec/efr32-client thread "$backbone" "$iid" "$auto_attach"
 	fi
+	if [ "$zigbee" = 1 ]; then
+		radio_process zigbee /usr/libexec/efr32-client zigbee
+	fi
+}
+
+stop_service() {
+	# Don't leave a stale /proc/<pid>/fd link for a future, unrelated PID.
+	local dir=/var/run/zigbeed
+	case "${1:-}" in
+		''|zigbee)
+			if [ ! -L "$dir" ] && [ -L "$dir/ttyZigbeeNCP" ]; then
+				rm -f "$dir/ttyZigbeeNCP"
+			fi ;;
+	esac
 }
 
 service_triggers() {

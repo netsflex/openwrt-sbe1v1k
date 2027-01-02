@@ -1,0 +1,36 @@
+Subject: [PATCH] ASH: avoid stale startup replies and RS-232 delay on a PTY
+
+--- a/sdk/platform/service/legacy_ncp_ash/src/ash-ncp.c
++++ b/sdk/platform/service/legacy_ncp_ash/src/ash-ncp.c
+@@ -16,6 +16,7 @@
+  ******************************************************************************/
+ #include PLATFORM_HEADER
+ #include <stddef.h>
++#include <stdlib.h>
+ #include "stack/include/sl_zigbee.h"
+ #include "stack/framework/zigbee_debug_channel.h"
+ #include "em2xx-reset-defs.h"
+@@ -256,7 +257,7 @@
+   // powered by modem control signals that may take several milliseconds after
+   // power is applied to start operating.
+   halResetWatchdog();
+-  ashSetAndStartAckTimer(ashReadConfigOrDefault(rebootDelay, ASH_REBOOT_DELAY));
++  ashSetAndStartAckTimer(0); // No physical RS-232 converter on the PTY.
+   while (!ashAckTimerHasExpired())  // if delay time is zero, timer expires
+     simulatedTimePasses();          // immediately
+   ashSetAckPeriod(ashReadConfigOrDefault(ackTimeInit, ASH_TIME_DATA_INIT));
+@@ -271,7 +272,13 @@
+     case EM2XX_RESET_BOOTLOADER:
+       ashTraceRstackEvent(ashError);
+       ashError = SL_ZIGBEE_EZSP_NO_ERROR;
+-      ashFlags = FLG_CONNECTED | FLG_RSTACK | FLG_CAN;
++      // ashStart precedes opening the PTY. On cold start there is no
++      // host yet. A queued RSTACK would race the first host RST and
++      // cause two reset replies. Only a re-exec has a connected PTY.
++      ashFlags = FLG_CONNECTED;
++      if (getenv("ZIGBEED_PTY") != NULL) {
++        ashFlags |= FLG_RSTACK | FLG_CAN;
++      }
+       ashTraceEvent(SL_ZIGBEE_EZSP_ASH_STARTED, "!\r\n=== ASH started ===\r\n");
+       break;
+     default:                    // unknown, assert and watchdog resets

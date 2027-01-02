@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=cpc-daemon-v6
 PKG_VERSION:=4.7.1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/SiliconLabs/cpc-daemon/tar.gz/refs/tags
 PKG_SOURCE_URL_FILE:=v$(PKG_VERSION)
@@ -22,7 +22,7 @@ define Package/cpc-daemon-v6
   DEPENDS:=+cpc-daemon +libmbedtls
 endef
 
-# Do not install a second sl_cpc.h or libcpc.so.3 into staging.
+# Keep both build and runtime paths separate from the factory CPC ABI.
 CMAKE_BINARY_SUBDIR:=build
 CMAKE_OPTIONS += -DENABLE_ENCRYPTION=ON -DCPC_SOCKET_DIR=/var/run \
 	-DLinux_INCLUDE_DIR=$(TOOLCHAIN_DIR)/include \
@@ -32,6 +32,12 @@ define Build/Compile
 	$(call Build/Compile/Default)
 	$(TARGET_CC) $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) ./src/guard.c \
 		$(TARGET_LDFLAGS) -o $(CMAKE_BINARY_DIR)/efr32-guard
+endef
+
+define Build/InstallDev
+	$(INSTALL_DIR) $(1)/usr/include/efr32-v6 $(1)/usr/lib/efr32-v6
+	$(CP) $(PKG_INSTALL_DIR)/usr/include/sl_cpc.h $(1)/usr/include/efr32-v6/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libcpc.so* $(1)/usr/lib/efr32-v6/
 endef
 
 define Package/cpc-daemon-v6/install
